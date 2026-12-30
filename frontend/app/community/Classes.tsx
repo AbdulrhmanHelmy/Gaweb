@@ -5,7 +5,7 @@ import { useActivity } from '../workspace'
 
 type Circle={id:number,title:string,classroom:boolean,invite?:string}
 type Summary={name:string,attempts:number,correct:number,subject:string,topic:string}
-type Detail={members:{id:number,name:string,attempted:number,correct:number}[],tasks:{id:number,title:string}[]}
+type Detail={deadline?:string,members:{id:number,name:string,attempted:number,correct:number}[],tasks:{id:number,title:string}[]}
 type Question={title:string,data:{options:string[],type:string}}
 type Feedback={correct:boolean,explanation:string,answers:number[]}
 const api='/api/circles'
@@ -65,6 +65,31 @@ export default function Classes({en}:{en:boolean}){
       {active && detail && <section>
         <h2>{active.title}</h2>
         {active.invite && <p>{t('Share privately','شارك الكود في الخاص')} <bdi>{active.invite}</bdi></p>}
+        {active.classroom && detail.deadline && <p>{t('Competition closes','المسابقة بتخلص')} <time>{new Date(detail.deadline).toLocaleString(en?'en':'ar-EG')}</time></p>}
+        {active.invite && active.classroom && <>
+          <button className="control" disabled={busy} onClick={()=>{
+            const rows=detail.members.map(m=>[m.id,m.correct,m.attempted].join(','))
+            const csv=t('Player,Correct,Attempted','اللاعب,صح,المحاولات')+'\r\n'+rows.join('\r\n')
+            const link=document.createElement('a')
+            link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
+            link.download='class-'+active.id+'.csv'
+            link.click()
+            setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+          }}>{t('Export scores as CSV','نزّل النتايج بصيغة CSV')}</button>
+          <form onSubmit={event=>{
+            event.preventDefault()
+            const minutes=Number(new FormData(event.currentTarget).get('minutes'))
+            run(async()=>{
+              await request(api+'/'+active.id+'/contest','POST',{minutes})
+              await open(active)
+            })
+          }}>
+            <label>{t('Competition duration in minutes · only new first attempts count','مدة المسابقة بالدقايق · بنحسب أول محاولة جديدة بس')}
+              <input name="minutes" type="number" defaultValue={15} min={1} max={10080} required/>
+            </label>
+            <button className="control" disabled={busy || !detail.tasks.length}>{t('Start class competition','ابدأ مسابقة الفصل')}</button>
+          </form>
+        </>}
         {active.invite && active.classroom && <form onSubmit={e=>{
           e.preventDefault()
           const id=new FormData(e.currentTarget).get('id')
@@ -118,3 +143,4 @@ export default function Classes({en}:{en:boolean}){
     </details>
   </>
 }
+

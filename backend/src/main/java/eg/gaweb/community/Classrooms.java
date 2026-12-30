@@ -23,7 +23,18 @@ public class Classrooms {
     record Circle(int id,String title,boolean classroom,UUID invite) {}
     record Member(long id,String name,int attempted,int correct) {}
     record Task(long id,String title) {}
-    record Detail(List<Member> members,List<Task> tasks) {}
+    record Detail(List<Member> members,List<Task> tasks,java.time.Instant deadline) {}
+    record Contest(@NotNull @Min(1) @Max(10080) Integer minutes) {}
+
+    @PostMapping("/{id}/contest")
+    public void startContest(Principal actor,@PathVariable int id,@Valid @RequestBody Contest contest) {
+        allowed(db.update("""
+            update gaweb.circles set opening=clock_timestamp(),deadline=clock_timestamp()+make_interval(mins=>?)
+            where id=? and owner=? and classroom and (deadline is null or deadline<now())
+            and exists(select 1 from gaweb.tasks where circle=?)
+            and exists(select 1 from gaweb.accounts where id=owner and role in ('TEACHER','ADMIN'))
+            """,contest.minutes(),id,Long.valueOf(actor.getName()),id)==1);
+    }
     record Family(String name,String subject,String topic,long attempts,long correct) {}
 
     private static void allowed(boolean ok) {
@@ -79,11 +90,13 @@ public class Classrooms {
             left join gaweb.tasks t on t.circle=r.id and r.classroom
             left join lateral (
                 select correct from gaweb.attempts where account_id=m.person and question_id=t.question
-                and attempted_at>=greatest(m.joined,t.assigned) order by id limit 1
+                and attempted_at>=greatest(m.joined,t.assigned,r.opening)
+                and (r.deadline is null or attempted_at<=r.deadline) order by id limit 1
             ) result on true
-            where m.circle=? and (? or m.person=?) group by a.id order by a.name,a.id limit 200
+            where m.circle=? and (? or m.person=?) group by a.id order by 4 desc,3 desc,a.id limit 200
             """,(rs,n)->new Member(rs.getLong(1),rs.getString(2),rs.getInt(3),rs.getInt(4)),id,owner,user);
-        return new Detail(members,tasks);
+        var deadline=db.queryForObject("select deadline from gaweb.circles where id=?",java.sql.Timestamp.class,id);
+        return new Detail(members,tasks,deadline==null?null:deadline.toInstant());
     }
 
     @PutMapping("/{id}/tasks/{question}")
@@ -91,7 +104,7 @@ public class Classrooms {
         allowed(db.update("""
             insert into gaweb.tasks(circle,question) select r.id,c.id from gaweb.circles r
             join gaweb.accounts a on a.id=r.owner join gaweb.content c on c.id=?
-            where r.id=? and r.owner=? and r.classroom and a.role in ('TEACHER','ADMIN')
+            where r.id=? and r.owner=? and r.classroom and (r.deadline is null or r.deadline<now()) and a.role in ('TEACHER','ADMIN')
             and c.published and c.visibility='PUBLIC' and c.kind='QUESTION'
             on conflict do nothing
             """,question,id,Long.valueOf(actor.getName()))==1);
@@ -118,3 +131,4 @@ public class Classrooms {
             Long.valueOf(actor.getName()));
     }
 }
+

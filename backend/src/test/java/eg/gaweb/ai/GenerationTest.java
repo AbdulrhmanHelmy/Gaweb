@@ -26,4 +26,14 @@ class GenerationTest {
         assertFalse(source.input().toString().contains("@"));
         assertFalse(source.input().toString().contains("01000000000"));
     }
-}
+    @Test
+    void stripsExtraBytesAndRejectsTruncatedImages() throws Exception {
+        var output=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2,2,1),"png",output);
+        output.write("hidden metadata".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        var cleaned=Generation.cleanImage(output.toByteArray(),"image/png");
+        assertFalse(new String(cleaned,java.nio.charset.StandardCharsets.ISO_8859_1).contains("hidden metadata"));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            ()->Generation.cleanImage(new byte[8],"image/png"));
+    }}
+

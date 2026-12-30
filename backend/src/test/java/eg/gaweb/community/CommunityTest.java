@@ -39,6 +39,10 @@ class CommunityTest {
         assertThrows(ResponseStatusException.class,()->classrooms.assign(student,id,4));
         classrooms.assign(teacher,id,4);
         assertEquals(4,classrooms.detail(student,id).tasks().getFirst().id());
+        assertThrows(ResponseStatusException.class,()->classrooms.startContest(stranger,id,new Classrooms.Contest(5)));
+        classrooms.startContest(teacher,id,new Classrooms.Contest(5));
+        assertNotNull(classrooms.detail(student,id).deadline());
+        assertThrows(ResponseStatusException.class,()->classrooms.startContest(teacher,id,new Classrooms.Contest(5)));
         assertTrue(classrooms.family(stranger).isEmpty());
         classrooms.leave(teacher,id,Long.parseLong(student.getName()));
         assertThrows(ResponseStatusException.class,()->classrooms.detail(student,id));
@@ -60,3 +64,4 @@ class CommunityTest {
         assertThrows(ResponseStatusException.class,()->community.connect(first,target,connect));
     }
 }
+

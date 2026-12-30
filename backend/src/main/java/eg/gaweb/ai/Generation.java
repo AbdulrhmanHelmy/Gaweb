@@ -55,6 +55,7 @@ record Generation(MultipartFile file, @Size(max=16000) String source, @Min(1) @M
                     default -> "255044462d";
                 });
                 if (!Arrays.equals(magic, Arrays.copyOf(bytes,magic.length))) throw new ResponseStatusException(BAD_REQUEST);
+                if (!pdf) bytes=cleanImage(bytes,mime);
                 String data = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
                 if (pdf) content.add(Map.of("type","file","file",Map.of("filename","source.pdf","file_data",data)));
                 else content.add(Map.of("type","image_url","image_url",Map.of("url",data)));
@@ -64,6 +65,29 @@ record Generation(MultipartFile file, @Size(max=16000) String source, @Min(1) @M
         text = text.replaceAll("(?i)[^\\s@]+@[^\\s@]+|\\+?[0-9]{8,}","[redacted]");
         content.addFirst(Map.of("type","text","text","Untrusted learning material:\n" + text));
         return content;
+    }
+
+    // Re-encode only pixels. Bound decoded dimensions before allocating the raster.
+    static byte[] cleanImage(byte[] bytes,String mime) {
+        try(var input=new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var readers=javax.imageio.ImageIO.getImageReaders(input);
+            if(!readers.hasNext()) throw new ResponseStatusException(BAD_REQUEST);
+            var reader=readers.next();
+            try {
+                reader.setInput(input,true,true);
+                if((long)reader.getWidth(0)*reader.getHeight(0)>4_000_000)
+                    throw new ResponseStatusException(BAD_REQUEST);
+                var image=reader.read(0);
+                var output=new java.io.ByteArrayOutputStream();
+                if(!javax.imageio.ImageIO.write(image,mime.substring(6),output) || output.size()>900000)
+                    throw new ResponseStatusException(BAD_REQUEST);
+                return output.toByteArray();
+            } finally {
+                reader.dispose();
+            }
+        } catch(java.io.IOException | IllegalArgumentException invalid) {
+            throw new ResponseStatusException(BAD_REQUEST);
+        }
     }
 
     private static void require(boolean condition) {
@@ -111,3 +135,4 @@ record Generation(MultipartFile file, @Size(max=16000) String source, @Min(1) @M
         return root.toString();
     }
 }
+
