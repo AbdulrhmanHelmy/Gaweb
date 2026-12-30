@@ -8,7 +8,7 @@ Spring --> PostgreSQL
 Spring -. future generation .-> Provider
 ```
 
-The public preview renders independently. Spring Boot 3.5 manages Java 21, Flyway, Hibernate and Testcontainers versions. Springdoc 2.8 serves development documentation. Next 16 and React 19 use Tailwind 4 and Motion with self-hosted fonts.
+The public preview renders independently. Spring Boot 4.2.1 manages Java 21, Flyway, Hibernate and Testcontainers versions. Springdoc 3.3.1 serves development documentation. Next 16 and React 19 use Tailwind 4 and Motion with self-hosted fonts.
 
 ### AI Integration
 
