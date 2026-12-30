@@ -116,3 +116,7 @@ Avoid unrestricted communication features for children.
 - Student reports.
 - Educational competitions.
 - Parent controls with appropriate authorization.
+
+## Delivery traceability
+
+The [acceptance matrix](../development/VERIFICATION.md) maps this catalog to implementations and outstanding work. Coverage of a feature family does not certify every case. Preserve the complete approved scope through integration. Include guardian consent, content language independent of UI locale, restricted sharing, competition isolation, job cancellation, private learning reports, cosmetic-only rewards, invite-only challenges, teacher exports and role-checked operations in regression testing.

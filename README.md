@@ -2,7 +2,7 @@
 
 Play. Learn. Compete. | العب. اتعلم. اتحدى.
 
-Phase 0 provides a bilingual public preview and a Spring Boot foundation. Start with [local setup](docs/development/LOCAL_SETUP.md), [verification](docs/development/PHASE_00.md) and the [roadmap](docs/development/ROADMAP.md).
+Gaweb is a bilingual quiz application under integration testing. See [local setup](docs/development/LOCAL_SETUP.md), [release evidence and gaps](docs/development/VERIFICATION.md) and [roadmap](docs/development/ROADMAP.md).
 
 - backend/ contains the Java application, migrations and integration tests.
 - frontend/ contains the Next.js app and Chromium tests.

@@ -1,3 +1,8 @@
 # Verification
 
 Use a disposable PostgreSQL database with the local variables and run mvn clean verify in backend. Set CONTAINER_TEST=true with Docker to repeat against a fresh PostgreSQL container. In frontend run npm ci, npm run build, npx playwright install chromium and npm test. Review regenerated screenshots for clipping. Require dependency scans and secret checks in CI.
+
+## Live room journey
+
+Run only on a disposable database. Use a local backend with SPRING_MAIL_HOST=127.0.0.1 and SPRING_MAIL_PORT=25299. Leave that port free for the test inbox. Set GAWEB_ORIGIN=http://localhost:3000 and API_ORIGIN to the reachable backend origin at frontend build time. Start both services. From frontend run node tests/live-room.cjs. It creates and verifies two random accounts, joins the second player to a friendly match, checks socket delivery, answers concurrently and verifies both scores. The test uses a local mail sink. A real relay should never receive these test addresses. Use an isolated database for repeated runs because account rate limits persist. Run npm test separately with port 3000 free.
+Set GAWEB_TEST_ROOMS=10 before invoking the journey for ten simultaneous matches sharing the same pair of accounts. Each match checks the connection and both final scores.
