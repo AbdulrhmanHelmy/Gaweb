@@ -17,6 +17,8 @@ export default function Studio({en}:{en:boolean}){
   const t=(english:string,arabic:string)=>en?english:arabic
   const names={BANK:t('Question bank','بنك أسئلة'),FOLDER:t('Folder','مجلد'),QUESTION:t('Question','سؤال'),QUIZ:t('Quiz','اختبار'),CURRICULUM:t('Curriculum','المنهج')}
   const [items,setItems]=useState<Item[]>([])
+  const [nextPage,setNextPage]=useState(0)
+  const [more,setMore]=useState(false)
   const [editor,setEditor]=useState<Item>()
   const [filter,setFilter]=useState('')
   const [search,setSearch]=useState('')
@@ -24,9 +26,12 @@ export default function Studio({en}:{en:boolean}){
   const [selected,setSelected]=useState<number[]>([])
   const {run,busy,status}=useActivity(en)
   const api='/api/content'
-  async function load(){
-    setItems(await request<Item[]>(api))
-    setSelected([])
+  async function load(page=0){
+    const rows=await request<Item[]>(api+'?page='+page)
+    setItems(previous=>page===0?rows:[...previous,...rows.filter(row=>!previous.some(item=>item.id===row.id))])
+    setNextPage(page+1)
+    setMore(rows.length===100)
+    if(page===0) setSelected([])
   }
   useEffect(()=>{
     run(async()=>{
@@ -168,8 +173,9 @@ export default function Studio({en}:{en:boolean}){
           {item.editable && <input type="checkbox" aria-label={item.title} checked={selected.includes(item.id!)} onChange={e=>setSelected(e.target.checked?[...selected,item.id!]:selected.filter(id=>id!==item.id))}/>}
           <button className="text-start font-bold" onClick={()=>edit(item)}>{item.title}</button>
         </div>
-        <div dir={en?'ltr':'rtl'} className="text-violet-200 mt-2">{names[item.kind]} · {item.published?t('Published','منشور'):t('Draft','مسودة')} · {item.version}</div>
+        <div dir={en?'ltr':'rtl'} className="text-violet-200 mt-2">#{item.id} · {names[item.kind]} · {item.published?t('Published','منشور'):t('Draft','مسودة')} · {item.version}</div>
       </section>)}
+      {more && <button className="control" disabled={busy} onClick={()=>run(()=>load(nextPage),'')}>{t('Load more','عرض أكتر')}</button>}
     </>}
   </Workspace>
 }
