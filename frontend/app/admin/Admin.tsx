@@ -3,7 +3,10 @@ import {useState} from 'react'
 import {request} from '../api'
 import {Workspace,useActivity} from '../workspace'
 
+type Rule = {id:number,en:string,ar:string,starts?:string,ends?:string,metric?:string,goal?:number}
 type Dashboard = {
+  seasons:Rule[]
+  achievements:Rule[]
   admin:boolean
   users:{id:number,name:string,email:string,role:string,minor:boolean,suspended:boolean}[]
   questions:{id:number,title:string,approved:boolean,choices:string,correct:string,version:number}[]
@@ -23,6 +26,7 @@ export default function Admin({en}:{en:boolean}){
     STUDENT:'طالب',TEACHER:'مدرّس',PARENT:'ولي أمر',CREATOR:'صانع محتوى',MODERATOR:'مشرف',ADMIN:'مدير'
   }
   const actions:Record<string,string> = {
+    CREATE:t('Create','إنشاء'),EDIT:t('Edit','تعديل'),DELETE:t('Delete','حذف'),
     ROLE:t('Assign role','غيّر الصلاحية'),SUSPEND:t('Suspend','وقّف الحساب'),RESTORE:t('Restore','رجّع الحساب'),
     APPROVE:t('Approve','وافق'),HIDE:t('Unpublish','اسحب النشر'),RESOLVE:t('Resolve','اقفل البلاغ'),
     CANCEL:t('Cancel match','الغي الماتش'),LIMIT:t('Update daily limit','عدّل الحد اليومي'),
@@ -41,6 +45,49 @@ export default function Admin({en}:{en:boolean}){
       setData(await request<Dashboard>('/api/admin?page='+page))
     })
   }
+  function editor(season:boolean,item?:Rule){
+    const category=season?'SEASON':'ACHIEVEMENT'
+    const path='/api/admin/rules'
+    const metrics:Record<string,string>={
+      MATCHES:t('Matches','الماتشات'),WINS:t('Ranked wins','مكسب في التصنيف'),
+      XP:t('XP','نقط الخبرة'),DAYS:t('Active days','أيام اللعب')
+    }
+    return <details key={JSON.stringify(item)||category}>
+      <summary>{item?(en?item.en:item.ar):actions.CREATE}</summary>
+      <form onSubmit={event=>{
+        event.preventDefault()
+        const form=event.currentTarget
+        const body=Object.fromEntries(new FormData(form))
+        run(async()=>{
+          await request(path,'POST',{...body,category,id:item?.id,goal:season?undefined:Number(body.goal)})
+          setData(await request<Dashboard>('/api/admin?page='+page))
+          form.reset()
+        })
+      }}>
+        <label>{t('English name','الاسم بالإنجليزي')}<input dir="ltr" required maxLength={100} name="en" defaultValue={item?.en}/></label>
+        <label>{t('Arabic name','الاسم بالعربي')}<input dir="rtl" required maxLength={100} name="ar" defaultValue={item?.ar}/></label>
+        {season?<>
+          <label>{t('First day (UTC)','أول يوم بالتوقيت العالمي')}<input required type="date" name="starts" defaultValue={item?.starts}/></label>
+          <label>{t('Last day (UTC)','آخر يوم بالتوقيت العالمي')}<input required type="date" name="ends" defaultValue={item?.ends}/></label>
+        </>:<>
+          <label>{t('Measure','المقياس')}<select name="metric" defaultValue={item?.metric}>
+            {Object.entries(metrics).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <label>{t('Target','الهدف')}<input type="number" name="goal" min={1} max={2147483647} required defaultValue={item?.goal}/></label>
+        </>}
+        <div className="actions">
+          <button className="control" type="submit" disabled={busy}>{t('Save','احفظ')}</button>
+          {item && <button type="button" className="control" disabled={busy} onClick={()=>{
+            if(!window.confirm(actions.DELETE+' · '+(en?item.en:item.ar)+'?'))return
+            run(async()=>{
+              await request(path+'/'+category+'/'+item.id,'DELETE')
+              setData(await request<Dashboard>('/api/admin?page='+page))
+            })
+          }}>{actions.DELETE}</button>}
+        </div>
+      </form>
+    </details>
+  }
   const empty=<p>{t('No entries on this page.','مفيش بيانات في الصفحة دي.')}</p>
   return <Workspace en={en} title={t('Administration','الإدارة')}>
     <div className="actions">
@@ -55,6 +102,19 @@ export default function Admin({en}:{en:boolean}){
         <span>{page+1}</span>
         <button className="control" disabled={busy} onClick={()=>load(page+1)}>{t('Next','التالي')}</button>
       </div>
+      {data.admin && <>
+        <details><summary>{t('Seasons','المواسم')}</summary>
+          <p>{t('Season dates cannot overlap.','تواريخ المواسم مينفعش تتداخل.')}</p>
+          {editor(true)}
+          {!data.seasons.length && empty}
+          {data.seasons.map(item=>editor(true,item))}
+        </details>
+        <details><summary>{t('Achievements','الإنجازات')}</summary>
+          {editor(false)}
+          {!data.achievements.length && empty}
+          {data.achievements.map(item=>editor(false,item))}
+        </details>
+      </>}
       {data.admin && <section>
         <h3>{t('Activity','النشاط')}</h3>
         <p>{t('Players','اللاعبين')} {data.stats.users} · {t('Matches','الماتشات')} {data.stats.games}</p>

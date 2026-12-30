@@ -1,6 +1,7 @@
 package eg.gaweb.admin;
 
 import java.security.Principal;
+import java.time.LocalDate;
 import java.util.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -29,6 +30,57 @@ public class Administration {
         return false;
     }
 
+    enum Category { SEASON, ACHIEVEMENT }
+    enum Metric { MATCHES, WINS, XP, DAYS }
+    record Rule(@NotNull Category category, @Positive Integer id,
+                @NotBlank @Size(max=100) String en, @NotBlank @Size(max=100) String ar,
+                LocalDate starts, LocalDate ends, Metric metric, @Positive Integer goal) {}
+
+    private long requireAdmin(Principal actor) {
+        long user = Long.parseLong(actor.getName());
+        if (!manager(user)) throw new ResponseStatusException(FORBIDDEN);
+        return user;
+    }
+
+    @PostMapping("/rules")
+    @Transactional
+    public void save(@Valid @RequestBody Rule rule,Principal actor) {
+        long user = requireAdmin(actor);
+        Integer id = rule.id;
+        if (rule.category==Category.SEASON) {
+            if (rule.starts==null || rule.ends==null || rule.ends.isBefore(rule.starts))
+                throw new ResponseStatusException(BAD_REQUEST);
+            db.execute("lock table gaweb.seasons in share row exclusive mode");
+            if (Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select from gaweb.seasons where id is distinct from ? and starts<=? and ends>=?)
+                """,Boolean.class,id,rule.ends,rule.starts))) throw new ResponseStatusException(CONFLICT);
+            if (id==null) id=db.queryForObject("""
+                insert into gaweb.seasons(en,ar,starts,ends) values(?,?,?,?) returning id
+                """,Integer.class,rule.en,rule.ar,rule.starts,rule.ends);
+            else if (db.update("update gaweb.seasons set en=?,ar=?,starts=?,ends=? where id=?",
+                rule.en,rule.ar,rule.starts,rule.ends,id)!=1) throw new ResponseStatusException(NOT_FOUND);
+        } else {
+            if (rule.metric==null || rule.goal==null || rule.goal<=0) throw new ResponseStatusException(BAD_REQUEST);
+            if (id==null) id=db.queryForObject("""
+                insert into gaweb.achievements(en,ar,metric,goal) values(?,?,?,?) returning id
+                """,Integer.class,rule.en,rule.ar,rule.metric.name(),rule.goal);
+            else if (db.update("update gaweb.achievements set en=?,ar=?,metric=?,goal=? where id=?",
+                rule.en,rule.ar,rule.metric.name(),rule.goal,id)!=1) throw new ResponseStatusException(NOT_FOUND);
+        }
+        db.update("insert into gaweb.audit_log(actor,operation,target) values(?,?,?)",user,
+            rule.id==null?"CREATE":"EDIT",rule.category+" "+id);
+    }
+
+    @DeleteMapping("/rules/{category}/{id}")
+    @Transactional
+    public void delete(@PathVariable Category category,@PathVariable int id,Principal actor) {
+        long user = requireAdmin(actor);
+        int changed = db.update(category==Category.SEASON ?
+            "delete from gaweb.seasons where id=?" : "delete from gaweb.achievements where id=?",id);
+        if (changed!=1) throw new ResponseStatusException(NOT_FOUND);
+        db.update("insert into gaweb.audit_log(actor,operation,target) values(?,?,?)",user,"DELETE",category+" "+id);
+    }
+
     @GetMapping
     Map<String,Object> dashboard(Principal actor, @RequestParam(defaultValue="0") int page) {
         boolean admin = manager(Long.parseLong(actor.getName()));
@@ -50,6 +102,12 @@ public class Administration {
                 return row;
             }).toList());
         if (admin) {
+            result.put("seasons",db.queryForList("""
+                select id,en,ar,starts::text,ends::text from gaweb.seasons order by starts desc limit 20 offset ?
+                """,offset));
+            result.put("achievements",db.queryForList("""
+                select id,en,ar,metric,goal from gaweb.achievements order by id desc limit 20 offset ?
+                """,offset));
             result.put("users",db.queryForList("""
                 select id,name,email,minor,role,suspended from gaweb.accounts order by id desc limit 20 offset ?
                 """,offset));
