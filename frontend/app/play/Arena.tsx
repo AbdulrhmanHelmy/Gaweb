@@ -4,7 +4,7 @@ import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
 type Player={player:number,ready:boolean,score:number,turn:number,finished:boolean}
-type Room={mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+type Room={teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 type Match={code:string,mode:string,score:number,finished:boolean}
 
@@ -99,6 +99,7 @@ export default function Arena({en}:{en:boolean}){
       <output aria-live="polite">{feedback}</output>
       {room && <>
         <h2>{modes[room.mode]}</h2>
+        {room.mode==='ASYNC' && room.host && <button className="control" onClick={()=>run(async()=>navigator.clipboard.writeText(share))}>{t('Copy invite link','انسخ لينك الدعوة')}</button>}
         {room.turn===undefined ? <section>
           <label>{t('Room code','كود الأوضة')}<input readOnly value={code} dir="ltr"/></label>
           <div className="actions mt-4">
@@ -123,6 +124,7 @@ export default function Arena({en}:{en:boolean}){
           </form>
         </section>}
         <section>
+          {room.teams && <h3>{t('Gold','دهبي')} {room.teams[0]} · {t('Blue','أزرق')} {room.teams[1]}</h3>}
           {room.players.map((player,i)=><div key={player.player} className="actions justify-between py-3">
             <strong>{t('Player','لاعب')} {player.player} {room.mode==='TEAM' && (i%2?t('Blue','أزرق'):t('Gold','دهبي'))}</strong>
             {room.turn===undefined?(player.ready?t('Ready','جاهز'):t('Waiting','مستني')):player.score+' '+points}
@@ -167,3 +169,5 @@ export default function Arena({en}:{en:boolean}){
     </>}
   </Workspace>
 }
+
+

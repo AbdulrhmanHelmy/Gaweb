@@ -41,6 +41,8 @@ class ArenaTest {
         assertThrows(ResponseStatusException.class,()->arena.view(code,player()));
     }
 
+    @Autowired Rewards rewards;
+
     @Test
     void rejectsReplay() {
         var first=player();
@@ -48,6 +50,9 @@ class ArenaTest {
         db.update("update gaweb.games set starts=now()-interval '4 seconds' where code=?",code);
         var move=new Arena.Answer(0,Set.of(1));
         assertEquals(true,arena.answer(code,first,move).get("correct"));
+        assertEquals(100,((Number)rewards.mine(first).get("xp")).intValue());
+        assertEquals(1000,((Number)rewards.mine(first).get("rating")).intValue());
         assertThrows(ResponseStatusException.class,()->arena.answer(code,first,move));
     }
 }
+

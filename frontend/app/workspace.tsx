@@ -29,6 +29,8 @@ export function Workspace({en,title,children}:{en:boolean,title:string,children:
         <a href="/" className="control"><img src="/icon.svg" width="26" alt=""/>{en?'Gaweb':'جاوب'}</a>
         <a href="/account" className="control">{en?'Account':'حسابي'}</a>
         <a href="/studio" className="control">{en?'Studio':'الاستوديو'}</a>
+        <a href="/play" className="control">{en?'Play':'العب'}</a>
+        <a href="/rewards" className="control">{en?'Rewards':'المكافآت'}</a>
         <a href="/learn" className="control">{en?'Learn':'اتعلّم'}</a>
         <a href="/community" className="control">{en?'Community':'المجتمع'}</a>
         <button className="control" onClick={()=>{
@@ -40,3 +42,4 @@ export function Workspace({en,title,children}:{en:boolean,title:string,children:
     <main className="workspace"><h2>{title}</h2>{children}</main>
   </>
 }
+
