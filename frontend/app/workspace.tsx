@@ -30,6 +30,7 @@ export function Workspace({en,title,children}:{en:boolean,title:string,children:
         <a href="/account" className="control">{en?'Account':'حسابي'}</a>
         <a href="/studio" className="control">{en?'Studio':'الاستوديو'}</a>
         <a href="/learn" className="control">{en?'Learn':'اتعلّم'}</a>
+        <a href="/community" className="control">{en?'Community':'المجتمع'}</a>
         <button className="control" onClick={()=>{
           document.cookie='locale='+(en?'ar':'en')+';path=/;max-age=31536000;SameSite=Lax'
           location.reload()

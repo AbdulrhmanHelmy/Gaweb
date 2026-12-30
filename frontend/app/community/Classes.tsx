@@ -1,0 +1,120 @@
+'use client'
+import { useState } from 'react'
+import { request } from '../api'
+import { useActivity } from '../workspace'
+
+type Circle={id:number,title:string,classroom:boolean,invite?:string}
+type Summary={name:string,attempts:number,correct:number,subject:string,topic:string}
+type Detail={members:{id:number,name:string,attempted:number,correct:number}[],tasks:{id:number,title:string}[]}
+type Question={title:string,data:{options:string[],type:string}}
+type Feedback={correct:boolean,explanation:string,answers:number[]}
+const api='/api/circles'
+
+export default function Classes({en}:{en:boolean}){
+  const t=(english:string,arabic:string)=>en?english:arabic
+  const {run,busy,status}=useActivity(en)
+  const [family,setFamily]=useState<Summary[]>()
+  const [circles,setCircles]=useState<Circle[]>()
+  const [active,setActive]=useState<Circle>()
+  const [detail,setDetail]=useState<Detail>()
+  const [question,setQuestion]=useState<Question & {id:number}>()
+  const [feedback,setFeedback]=useState<Feedback>()
+  const empty=t('Nothing here yet','لسه مفيش حاجة هنا')
+  async function load(){
+    setActive(undefined)
+    setDetail(undefined)
+    setQuestion(undefined)
+    setCircles(await request<Circle[]>(api))
+    setFamily(await request<Summary[]>(api+'/family'))
+  }
+  async function open(circle:Circle){
+    const data=await request<Detail>(api+'/'+circle.id)
+    setDetail(data)
+    setActive(circle)
+    setQuestion(undefined)
+  }
+  return <>
+    <output aria-live="polite">{status}</output>
+    <details>
+      <summary>{t('Classes, groups and family','الفصول والمجموعات والعيلة')}</summary>
+      <div className="grid md:grid-cols-2 gap-6">
+        <form onSubmit={e=>{
+          e.preventDefault()
+          const data=new FormData(e.currentTarget)
+          run(async()=>{await request(api,'POST',{title:data.get('title'),classroom:data.has('classroom')});await load()})
+        }}>
+          <label>{t('Group name','اسم المجموعة')}<input required maxLength={100} name="title"/></label>
+          <label><input type="checkbox" name="classroom"/>{t('Classroom for teachers','فصل للمدرّسين')}</label>
+          <button type="submit" className="control" disabled={busy}>{t('Create','أنشئ')}</button>
+        </form>
+        <form onSubmit={e=>{
+          e.preventDefault()
+          const invite=new FormData(e.currentTarget).get('invite')
+          run(async()=>{await request(api+'/join','POST',{invite});await load()})
+        }}>
+          <label>{t('Private invitation code','كود الدعوة الخاص')}<input required dir="ltr" name="invite"/></label>
+          <button type="submit" className="control" disabled={busy}>{t('Join','انضم')}</button>
+        </form>
+      </div>
+      <button className="control my-6" disabled={busy} onClick={()=>run(load)}>{t('Load my groups and reports','اعرض مجموعاتي والتقارير')}</button>
+      <div className="actions">
+        {circles?.length===0 && empty}
+        {circles?.map(circle=><button className="control" disabled={busy} key={circle.id} aria-pressed={circle.id===active?.id}
+          onClick={()=>run(()=>open(circle))}>{circle.title}</button>)}
+      </div>
+      {active && detail && <section>
+        <h2>{active.title}</h2>
+        {active.invite && <p>{t('Share privately','شارك الكود في الخاص')} <bdi>{active.invite}</bdi></p>}
+        {active.invite && active.classroom && <form onSubmit={e=>{
+          e.preventDefault()
+          const id=new FormData(e.currentTarget).get('id')
+          run(async()=>{await request(api+'/'+active.id+'/tasks/'+id,'PUT');await open(active)})
+        }}>
+          <label>{t('Public question ID from Explore','رقم السؤال العام من استكشف')}<input required min={1} name="id" type="number"/></label>
+          <button className="control" type="submit" disabled={busy}>{t('Assign','ضيف الواجب')}</button>
+        </form>}
+        {active.classroom && <>
+          <h2>{t('Assignments','الواجبات')}</h2>
+          {!detail.tasks.length && empty}
+          {detail.tasks.map(task=><button className="control" key={task.id} disabled={busy} onClick={()=>run(async()=>{
+            setQuestion(await request<Question & {id:number}>('/api/content/'+task.id))
+            setFeedback(undefined)
+          })}>{task.title}</button>)}
+          {question && <form className="my-6" key={question.id} onSubmit={e=>{
+            e.preventDefault()
+            const answers=new FormData(e.currentTarget).getAll('answer').map(Number)
+            run(async()=>{
+              const result=await request<Feedback>('/api/learning','POST',{questionId:question.id,answers})
+              await open(active)
+              setQuestion(question)
+              setFeedback(result)
+            })
+          }}>
+            <strong>{question.title}</strong>
+            {question.data.options.map((option,i)=><label key={i} className="flex! items-center">
+              <input className="w-5!" disabled={!!feedback} name="answer" value={i} type={question.data.type==='MULTIPLE'?'checkbox':'radio'}/>
+              {option}{feedback?.answers.includes(i)&&' ✓'}
+            </label>)}
+            {feedback?<p>{feedback.correct?t('Correct!','عاش!'):t('Try again later','جرّب تاني بعدين')} {feedback.explanation}</p>:
+              <button className="control" type="submit" disabled={busy}>{t('Check answer','راجع الإجابة')}</button>}
+          </form>}
+          <h2>{t('First attempts · correct / attempted','أول محاولة • الصح من إجمالي المحاولات')}</h2>
+        </>}
+        {!detail.members.length && empty}
+        {detail.members.map(member=><div className="actions my-3" key={member.id}>
+          <bdi>{member.name}</bdi>{active.classroom && <bdi>{member.correct}/{member.attempted}</bdi>}
+          <button className="control" disabled={busy} onClick={()=>run(async()=>{
+            await request(api+'/'+active.id+'/members/'+member.id,'DELETE')
+            if(active.invite) await open(active)
+            else await load()
+          })}>{active.invite?t('Remove','شيل من المجموعة'):t('Leave','سيب المجموعة')}</button>
+        </div>)}
+      </section>}
+      {family && <>
+        <h2>{t('Linked children · correct / attempted','الأولاد المرتبطين بحسابك • الصح من المحاولات')}</h2>
+        {!family.length && empty}
+        {family.map((child,index)=><p key={index}>{child.name} · {child.subject} · {child.topic} <bdi>{child.correct}/{child.attempts}</bdi></p>)}
+      </>}
+    </details>
+  </>
+}
