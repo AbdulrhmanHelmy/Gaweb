@@ -27,8 +27,17 @@ public class Arena {
             };
         }
     }
+    enum Difficulty {
+        EASY(35), MEDIUM(65), HARD(90);
+        final int accuracy;
+        Difficulty(int accuracy) { this.accuracy=accuracy; }
+    }
     record Rules(@NotNull Mode mode, @Min(5) @Max(120) int seconds,
-                 @NotEmpty @Size(max=30) List<@Positive @NotNull Long> questions) {}
+                 @NotEmpty @Size(max=30) List<@Positive @NotNull Long> questions, Difficulty difficulty) {
+        Rules(Mode mode,int seconds,List<Long> questions) {
+            this(mode,seconds,questions,Difficulty.MEDIUM);
+        }
+    }
     record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices) {}
     record Round(String title, List<String> options, Set<Integer> answers) {}
 
@@ -86,9 +95,21 @@ public class Arena {
         }
         check(!rounds.isEmpty());
         UUID code=UUID.randomUUID();
-        db.update("insert into gaweb.games(code,host,mode,rounds,seconds) values(?,?,?,?::jsonb,?)",
-            code,player,mode.name(),mapper.writeValueAsString(rounds),mode==Mode.RANKED?20:rules.seconds());
+        int accuracy=rules.difficulty()==null?65:rules.difficulty().accuracy;
+        db.update("""
+            insert into gaweb.games(code,host,mode,rounds,seconds,settings,difficulty)
+            values(?,?,?,?::jsonb,?,?::jsonb,?)
+            """,code,player,mode.name(),mapper.writeValueAsString(rounds),mode==Mode.RANKED?20:rules.seconds(),
+            mapper.writeValueAsString(rules),accuracy);
         enroll(code,player);
+        if(mode==Mode.ADVENTURE) {
+            var cleared=db.queryForObject("""
+                select coalesce((select cleared from gaweb.adventures where player=? and route=?),0)
+                """,Integer.class,player,rules.questions().toString());
+            if(cleared<rounds.size()) {
+                db.update("update gaweb.players set turn=? where game=? and player=?",cleared,code,player);
+            }
+        }
         if(mode==Mode.ASYNC) {
             db.update("update gaweb.games set expires=now()+interval '7 days' where code=?",code);
         }
@@ -106,7 +127,8 @@ public class Arena {
 
     private Map<String,Object> lock(UUID code) {
         var result=db.queryForList("""
-            select host,mode,starts,seconds,rounds::text as deck from gaweb.games
+            select host,mode,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
+                bracket::text as tree from gaweb.games
             where code=? and expires>now() and not cancelled for update
             """,code);
         if(result.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
@@ -143,9 +165,24 @@ public class Arena {
             case "start" -> {
                 check(host && players.size()>=2 && db.queryForObject(
                     "select bool_and(ready) from gaweb.players where game=?",Boolean.class,code));
+                if(mode==Mode.TOURNAMENT) {
+                    check((1 << Math.min(5,mapper.readValue((String)game.get("deck"),Round[].class).length))>=players.size());
+                    Collections.shuffle(players);
+                    db.update("update gaweb.games set bracket=?::jsonb where code=?",
+                        mapper.writeValueAsString(List.of(players)),code);
+                }
                 startClock(code);
             }
         }
+    }
+
+    @PostMapping("/{code}/rematch")
+    public UUID rematch(@PathVariable UUID code,Principal user) {
+        var game=lock(code);
+        check(game.get("rules")!=null && !Set.of("RANKED","DAILY").contains(game.get("mode")));
+        check(db.queryForObject("select exists(select from gaweb.players where game=? and player=? and finished)",
+            Boolean.class,code,Long.valueOf(user.getName())));
+        return create(mapper.readValue((String)game.get("rules"),Rules.class),user);
     }
 
     @GetMapping("/history")
@@ -169,7 +206,7 @@ public class Arena {
     private Map<String,Object> state(UUID code,long player,Answer answer) {
         var game=lock(code);
         check(db.queryForObject("select exists(select from gaweb.players where game=? and player=?)",Boolean.class,code,player));
-        if (game.get("starts")!=null && !"ASYNC".equals(game.get("mode"))) {
+        if (game.get("starts")!=null && !Set.of("ASYNC","TOURNAMENT","ADVENTURE").contains(game.get("mode"))) {
             db.update("""
                 update gaweb.players p set finished=true from gaweb.games g
                 where p.game=g.code and g.code=? and not p.finished and p.player<>?
@@ -202,14 +239,25 @@ public class Arena {
                 java.sql.Timestamp.class,code,player).toInstant().plusSeconds(3);
         }
         long elapsed=Instant.now().getEpochSecond()-start.getEpochSecond();
-        long remaining=(mode==Mode.SPEED?seconds:(turn+1)*seconds)-elapsed;
+        if(mode==Mode.TOURNAMENT) {
+            return tournament(code,player,answer,game,deck,people,elapsed);
+        }
+        long remaining=(mode==Mode.SPEED || mode==Mode.ADVENTURE?seconds:(turn+1)*seconds)-elapsed;
         result.put("turn",turn);
         result.put("total",deck.length);
         result.put("countdown",Math.max(0,-elapsed));
         result.put("remaining",Math.max(0,remaining));
-        if(mode==Mode.BOT) result.put("bot",db.queryForObject(
-            "select count(*)*100 from generate_series(1,?) i where abs(hashtext(? || i::text)::bigint)%100<65",
-            Integer.class,turn,code.toString()));
+        if(mode==Mode.BOT) {
+            result.put("accuracy",game.get("difficulty"));
+            result.put("bot",db.queryForObject(
+                "select count(*)*100 from generate_series(1,?) i where abs(hashtext(? || i::text)::bigint)%100<?",
+                Integer.class,turn,code.toString(),game.get("difficulty")));
+        }
+        if(mode==Mode.ADVENTURE) {
+            int misses=db.queryForObject("select count(*) from gaweb.moves where game=? and player=? and not correct",
+                Integer.class,code,player);
+            result.put("cleared",turn-misses);
+        }
         if((boolean)me.get("finished") || elapsed<0) {
             check(answer==null);
             result.put("finished",me.get("finished"));
@@ -229,10 +277,96 @@ public class Arena {
         db.update("insert into gaweb.moves values(?,?,?,?)",code,player,turn,right);
         db.update("update gaweb.players set turn=turn+1,score=score+?,finished=? where game=? and player=?",
             right?100:0,done,code,player);
+        if(mode==Mode.ADVENTURE) {
+            int cleared=right?turn+1:turn;
+            var rules=mapper.readValue((String)game.get("rules"),Rules.class);
+            db.update("""
+                insert into gaweb.adventures(player,route,cleared) values(?,?,?)
+                on conflict(player,route) do update set cleared=greatest(gaweb.adventures.cleared,excluded.cleared),
+                    updated=now()
+                """,player,rules.questions().toString(),cleared);
+            db.update("""
+                delete from gaweb.adventures where player=? and route in (
+                    select route from gaweb.adventures where player=? order by updated desc offset 100)
+                """,player,player);
+            if(!done) startClock(code);
+        }
         socket.changed(code);
         if(mode!=Mode.EXAM) result.put("correct",right);
         result.put("finished",done);
         return result;
+    }
+
+    private Map<String,Object> tournament(UUID code,long player,Answer answer,Map<String,Object> game,
+            Round[] deck,List<Map<String,Object>> people,long elapsed) {
+        var bracket=mapper.readValue((String)game.get("tree"),long[][].class);
+        int stage=bracket.length-1;
+        long[] entrants=bracket[stage];
+        var result=new HashMap<String,Object>();
+        result.put("mode","TOURNAMENT");
+        result.put("host",game.get("host").equals(player));
+        result.put("players",people);
+        result.put("bracket",bracket);
+        result.put("turn",stage);
+        result.put("total",Integer.numberOfTrailingZeros(Integer.highestOneBit(bracket[0].length-1))+1);
+        result.put("finished",entrants.length==1);
+        if(entrants.length==1) {
+            check(answer==null);
+            result.put("champion",entrants[0]);
+            return result;
+        }
+        long remaining=(int)game.get("seconds")-elapsed;
+        result.put("countdown",Math.max(0,-elapsed));
+        result.put("remaining",Math.max(0,remaining));
+        var moves=new HashMap<Long,Boolean>();
+        db.query("select player,correct from gaweb.moves where game=? and turn=?",
+            (org.springframework.jdbc.core.RowCallbackHandler)rs->moves.put(rs.getLong(1),rs.getBoolean(2)),code,stage);
+        boolean active=Arrays.stream(entrants).anyMatch(id->id==player);
+        var round=deck[stage];
+        if(answer!=null) {
+            check(active && elapsed>=0 && remaining>0 && stage==answer.turn() && !moves.containsKey(player));
+            boolean correct=round.answers().equals(answer.choices());
+            db.update("insert into gaweb.moves values(?,?,?,?)",code,player,stage,correct);
+            db.update("update gaweb.players set score=score+?,turn=turn+1 where game=? and player=?",
+                correct?100:0,code,player);
+            moves.put(player,correct);
+            result.put("correct",correct);
+            socket.changed(code);
+        }
+        if(moves.size()==entrants.length || remaining<=0) {
+            var winners=new ArrayList<Long>();
+            for(int i=0;i<entrants.length;i+=2) {
+                long left=entrants[i];
+                if(i+1==entrants.length) {
+                    winners.add(left);
+                    continue;
+                }
+                long right=entrants[i+1];
+                boolean leftWins=outcome(moves.get(left))>=outcome(moves.get(right));
+                winners.add(leftWins?left:right);
+                db.update("update gaweb.players set finished=true where game=? and player=?",
+                    code,leftWins?right:left);
+            }
+            db.update("update gaweb.games set bracket=bracket || ?::jsonb where code=?",
+                mapper.writeValueAsString(List.of(winners)),code);
+            if(winners.size()==1) {
+                db.update("update gaweb.players set finished=true where game=? and player=?",code,winners.getFirst());
+            } else {
+                startClock(code);
+            }
+            socket.changed(code);
+        } else if(active && elapsed>=0 && !moves.containsKey(player)) {
+            result.put("title",round.title());
+            result.put("options",round.options());
+        } else if(elapsed>=0) {
+            result.put("waiting",true);
+        }
+        return result;
+    }
+
+    private static int outcome(Boolean correct) {
+        if(correct==null) return 0;
+        return correct?2:1;
     }
 }
 

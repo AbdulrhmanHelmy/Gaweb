@@ -5,6 +5,7 @@ import { Workspace,useActivity } from '../workspace'
 
 type Player={player:number,ready:boolean,score:number,turn:number,finished:boolean}
 type Room={teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+  bracket?:number[][],champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 type Match={code:string,mode:string,score:number,finished:boolean}
 
@@ -99,6 +100,26 @@ export default function Arena({en}:{en:boolean}){
       <output aria-live="polite">{feedback}</output>
       {room && <>
         <h2>{modes[room.mode]}</h2>
+        {room.accuracy!==undefined && <p>{t('Simulated accuracy','دقة الخصم الافتراضي')} {room.accuracy}%</p>}
+        {room.cleared!==undefined && <section>
+          <h3>{t('Levels cleared','المراحل اللي خلصتها')} {room.cleared} / {room.total}</h3>
+          <progress className="w-full accent-amber-400" max={room.total} value={room.cleared}/>
+        </section>}
+        {room.bracket && <section>
+          <h3>{t('Knockout bracket','أدوار خروج المغلوب')}</h3>
+          <p>{t('One question per round. Ties favour the first player in each randomly seeded pair.','سؤال واحد في كل دور. في التعادل بيكسب أول لاعب في كل ثنائي حسب القرعة.')}</p>
+          {room.bracket.map((round,index)=><div className="actions my-3" key={index}>
+            <strong>{round.length===1?t('Champion','البطل'):t('Round ','الدور ')+(index+1)}</strong>
+            {round.filter((_,i)=>i%2===0).map((id,i)=><div key={id} className="rounded-xl bg-violet-900 p-3">
+              #{id} {round[i*2+1]?' × #'+round[i*2+1]:round.length>1?t('Bye','تأهل مباشر'):''}
+            </div>)}
+          </div>)}
+          {room.waiting && <p>{t('Waiting for this round to end','مستنيين الدور يخلص')}</p>}
+        </section>}
+        {room.finished && !['RANKED','DAILY'].includes(room.mode) && <button className="control" disabled={busy}
+          onClick={()=>run(async()=>enter(await request<string>(path+'/rematch','POST')),'')}>
+          {room.mode==='ADVENTURE' && room.cleared!==room.total?t('Retry from checkpoint','كمّل من آخر مرحلة'):t('Rematch','العب تاني')}
+        </button>}
         {room.mode==='ASYNC' && room.host && <button className="control" onClick={()=>run(async()=>navigator.clipboard.writeText(share))}>{t('Copy invite link','انسخ لينك الدعوة')}</button>}
         {room.turn===undefined ? <section>
           <label>{t('Room code','كود الأوضة')}<input readOnly value={code} dir="ltr"/></label>
@@ -139,11 +160,18 @@ export default function Arena({en}:{en:boolean}){
           const data=new FormData(e.currentTarget)
           const questions=String(data.get('questions')).split(',').map(Number)
           const seconds=Number(data.get('seconds'))
-          run(async()=>enter(await request<string>(api,'POST',{mode,questions,seconds})),'')
+          run(async()=>enter(await request<string>(api,'POST',{mode,questions,seconds,difficulty:data.get('difficulty')})),'')
         }}>
           <label>{t('Game mode','طريقة اللعب')}<select value={mode} onChange={e=>setMode(e.target.value)}>
             {Object.entries(modes).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select></label>
+          {mode==='BOT' && <label>{t('Opponent difficulty','صعوبة الخصم')}<select name="difficulty" defaultValue="MEDIUM">
+            <option value="EASY">{t('Easy','سهل')} · 35%</option>
+            <option value="MEDIUM">{t('Medium','متوسط')} · 65%</option>
+            <option value="HARD">{t('Hard','صعب')} · 90%</option>
+          </select></label>}
+          {mode==='ADVENTURE' && <p>{t('Clear each level to save your progress. Use the same question sequence to resume.','كل مرحلة بتعدّيها بتتحفظ. اختار نفس الأسئلة بنفس الترتيب عشان تكمّل.')}</p>}
+          {mode==='TOURNAMENT' && <p>{t('Add one question per knockout round. Four players need two questions, eight need three.','ضيف سؤال لكل دور. أربع لاعيبة محتاجين سؤالين، وتمانية محتاجين تلاتة.')}</p>}
           <label hidden={mode==='RANKED'}>{t('Time in seconds','الوقت بالثواني')}<input name="seconds" type="number" defaultValue={20} min={5} max={120} required/></label>
           <label hidden={['RANKED','DAILY'].includes(mode)}>{t('Approved public question IDs separated by commas','أرقام الأسئلة العامة المعتمدة وبينها فاصلة إنجليزي')}<input dir="ltr" name="questions" defaultValue="4,5,6" required pattern="[0-9]+(,[0-9]+)*"/></label>
           <button type="submit" disabled={busy} className="control">{mode==='RANKED'?t('Find opponent','دوّر على منافس'):t('Play','العب')}</button>

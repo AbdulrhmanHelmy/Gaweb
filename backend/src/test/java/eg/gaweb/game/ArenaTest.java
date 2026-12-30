@@ -43,6 +43,65 @@ class ArenaTest {
 
     @Autowired Rewards rewards;
 
+    private void beginRound(UUID code) {
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '1 second' where code=?",code);
+    }
+
+    @Test
+    void bracketOnlyAdvancesWinnersAndSupportsBye() {
+        var host=player();
+        var entrants=List.of(host,player(),player());
+        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,List.of(4L,4L)),host);
+        for(var user:entrants) {
+            if(user!=host) arena.lobby(code,"join",user);
+            arena.lobby(code,"ready",user);
+        }
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        var bracket=(long[][])arena.view(code,host).get("bracket");
+        var byId=new HashMap<Long,Principal>();
+        for(var user:entrants) byId.put(Long.valueOf(user.getName()),user);
+        var first=byId.get(bracket[0][0]);
+        var second=byId.get(bracket[0][1]);
+        var bye=byId.get(bracket[0][2]);
+        arena.answer(code,first,new Arena.Answer(0,Set.of(0)));
+        arena.answer(code,second,new Arena.Answer(0,Set.of(1)));
+        arena.answer(code,bye,new Arena.Answer(0,Set.of(0)));
+        beginRound(code);
+        assertFalse(arena.view(code,first).containsKey("options"));
+        assertThrows(ResponseStatusException.class,()->arena.answer(code,first,new Arena.Answer(1,Set.of(1))));
+        arena.answer(code,second,new Arena.Answer(1,Set.of(1)));
+        arena.answer(code,bye,new Arena.Answer(1,Set.of(0)));
+        assertEquals(Long.valueOf(second.getName()),arena.view(code,host).get("champion"));
+        assertEquals(3,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+    }
+
+    @Test
+    void adventureRestartsAtLastCheckpoint() {
+        var user=player();
+        var game=arena.create(new Arena.Rules(Arena.Mode.ADVENTURE,30,List.of(4L,5L)),user);
+        beginRound(game);
+        arena.answer(game,user,new Arena.Answer(0,Set.of(1)));
+        beginRound(game);
+        arena.answer(game,user,new Arena.Answer(1,Set.of()));
+        var retry=arena.rematch(game,user);
+        assertNotEquals(game,retry);
+        assertEquals(1,arena.view(retry,user).get("turn"));
+        assertThrows(ResponseStatusException.class,()->arena.rematch(game,player()));
+    }
+
+    @Test
+    void botDifficultySurvivesRematch() {
+        var user=player();
+        var game=arena.create(new Arena.Rules(Arena.Mode.BOT,30,List.of(4L),Arena.Difficulty.HARD),user);
+        assertEquals(90,arena.view(game,user).get("accuracy"));
+        beginRound(game);
+        arena.answer(game,user,new Arena.Answer(0,Set.of(1)));
+        var next=arena.rematch(game,user);
+        assertEquals(90,arena.view(next,user).get("accuracy"));
+        assertEquals(0,arena.view(next,user).get("turn"));
+    }
+
     @Test
     void rejectsReplay() {
         var first=player();
