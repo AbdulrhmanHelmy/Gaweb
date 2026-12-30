@@ -28,7 +28,7 @@ final class ContentRules {
         for (Object answer : answers) {
             require(answer instanceof Integer index && index >= 0 && index < options.size());
         }
-        for (var field : List.of("hint","explanation","math")) {
+        for (var field : List.of("hint","explanation","math","subject","topic","difficulty")) {
             require(!data.containsKey(field) || data.get(field) instanceof String value && value.length() <= 3000);
         }
         if (data.containsKey("image")) {
