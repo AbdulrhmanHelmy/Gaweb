@@ -16,10 +16,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RoomSocket extends TextWebSocketHandler implements WebSocketConfigurer {
     private final Map<WebSocketSession,UUID> sessions=new ConcurrentHashMap<>();
     private final JdbcTemplate db;
-    public RoomSocket(JdbcTemplate db) { this.db=db; }
+    private final String origin;
+    public RoomSocket(JdbcTemplate db,@org.springframework.beans.factory.annotation.Value("${gaweb.origin:http://localhost:3000}") String origin) {
+        this.db=db;
+        this.origin=origin;
+    }
 
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(this,"/api/live/*");
+        registry.addHandler(this,"/api/live/*").setAllowedOrigins(origin);
     }
 
     @Override
@@ -33,7 +37,10 @@ public class RoomSocket extends TextWebSocketHandler implements WebSocketConfigu
             session.close(CloseStatus.POLICY_VIOLATION);
             return;
         }
-        sessions.put(session,code);
+        synchronized(session) {
+            sessions.put(session,code);
+            session.sendMessage(new TextMessage("ready"));
+        }
     }
 
     @Override
@@ -64,3 +71,5 @@ public class RoomSocket extends TextWebSocketHandler implements WebSocketConfigu
         });
     }
 }
+
+
