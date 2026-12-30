@@ -44,7 +44,7 @@ public class Community {
             left join gaweb.connections link on link.person=? and link.target=a.id
             left join gaweb.connections other on other.person=a.id and other.target=?
             cross join lateral (
-                select avg(stars) rating,count(*) filter(where changed>now()-interval '7 days'
+                select avg(stars)::double precision rating,count(*) filter(where changed>now()-interval '7 days'
                 and (saved or stars is not null or reaction is not null)) recent from gaweb.reactions where item=c.id
             ) p
             where c.published and c.visibility='PUBLIC' and c.kind<>'CURRICULUM'
