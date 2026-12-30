@@ -3,13 +3,13 @@
 The [catalog](FEATURE_CATALOG.md) defines the functional scope. Each section below inherits every item in its matching catalog entry.
 
 - FR-1 • Identity and Accounts — Phase 1
-- FR-2 • Educational Curriculum — Phase 2
-- FR-3 • Question Management — Phase 2–3
-- FR-4 • AI Integration — Phase 3
-- FR-5 • Gaming — Phase 4–5
-- FR-6 • Gamification — Phase 6
-- FR-7 • Community — Phase 7
-- FR-8 • Learning and Classrooms — Phase 8
+- FR-2 • Educational Curriculum — Phase 1
+- FR-3 • Question Management — Phase 1
+- FR-4 • AI Integration — Phase 2
+- FR-5 • Gaming — Phase 3
+- FR-6 • Gamification — Phase 4
+- FR-7 • Community — Phase 4
+- FR-8 • Learning and Classrooms — Phase 2 and 4
 
 ## 4. Branding and UI Requirements
 

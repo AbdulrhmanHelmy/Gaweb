@@ -1,59 +1,13 @@
 # Release gates
 
-## Phase 0: Foundation and Architecture.
+Phase 0 is recorded in [foundation results](PHASE_00.md). Continue through all five gates without intermediate approval. The [catalog](../product/FEATURE_CATALOG.md) and [SRS](../product/SRS.md) govern scope.
 
-See [foundation results](PHASE_00.md).
+| Phase | Scope | Acceptance |
+|---|---|---|
+| 1 | Accounts, curriculum and content (FR-1–3) | Expire recovery links, reject escalation and round-trip versioned banks with access checks |
+| 2 | AI Studio and learning (FR-4, FR-8) | Reject malformed generations, review drafts and reconcile mastery |
+| 3 | All game modes and multiplayer (FR-5) | Replay timed snapshots, reconnect two players and reject duplicate answers |
+| 4 | Ranking, community, classrooms and administration (FR-6–8) | Reconcile rewards, moderate restricted content and deny unrelated guardians |
+| 5 | Integration and production readiness | Verify journeys, load, restore, accessibility, security and deployment within memory limits |
 
-## Phase 1: Authentication and User Management.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-1 | Verify recovery links expire and role escalation fails.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 2: Curriculum and Question Banks.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-2 and FR-3 | Round-trip a versioned bank and deny unauthorized reads.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 3: Creator Studio and AI Generation.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-3 and FR-4 | Reject malformed provider JSON and persist only reviewed drafts.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 4: Game Engine and Single Player.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-5 solo | Replay a timed quiz with identical scores and immutable snapshots.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 5: Real-time Multiplayer and Rooms.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-5 network | Reconnect two players and reject duplicate answers.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 6: Ranking and Gamification.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-6 | Reconcile seasonal rating separately from XP and mastery.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 7: Community and Content Discovery.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-7 | Filter restricted content and verify moderation actions.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 8: Classrooms and Administration.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — FR-8 | Deny unrelated guardians access to reports.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
-
-## Phase 9: Security, Performance, Testing, and Production Readiness.
-
-Implement the linked [SRS](../product/SRS.md) scope. Acceptance test — All requirements | Run load, restore, accessibility and security suites against agreed production limits.
-
-Pending implementation and testing. No release evidence yet. Record results and limitations in the phase report before promotion.
+Record measured evidence and gaps in [verification](VERIFICATION.md).
