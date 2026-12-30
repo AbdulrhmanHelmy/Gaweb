@@ -55,3 +55,7 @@ body{overflow-x:clip}
 .workspace a{color:#ffdf8b}
 .workspace img{max-height:240px}
 .workspace pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:930px){header{height:auto;flex-wrap:wrap;gap:10px;padding-block:14px}header nav{flex-wrap:wrap}header nav a.control{font-size:15px;padding:9px 12px}}
+.workspace select,.workspace textarea{background:#101022;border:1px solid #817bb0;padding:10px 14px;border-radius:12px;width:100%;min-width:0}
+.workspace input[type=radio]{width:22px;max-width:22px;min-width:22px!important;height:22px;accent-color:var(--primary)}
+.workspace a.control{color:var(--ink)}
