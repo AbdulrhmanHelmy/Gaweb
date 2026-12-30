@@ -125,7 +125,7 @@ public class AccountService {
 
     @Transactional
     public Session login(Login input) {
-        var rows = db.queryForList("select id,password_hash,session_version from gaweb.accounts where email=?",
+        var rows = db.queryForList("select id,password_hash,session_version from gaweb.accounts where email=? and not suspended",
             input.email.toLowerCase(Locale.ROOT));
         String stored = rows.isEmpty() ? dummy : (String) rows.getFirst().get("password_hash");
         if (input.password.getBytes(StandardCharsets.UTF_8).length > 72 || !encoder.matches(input.password,stored)
@@ -139,7 +139,7 @@ public class AccountService {
     boolean valid(long id, long version, String role) {
         return Boolean.TRUE.equals(db.queryForObject("""
             select exists(select from gaweb.accounts where id=? and session_version=? and role=?
-                and verified and (not minor or guardian_id is not null))
+                and verified and not suspended and (not minor or guardian_id is not null))
             """, Boolean.class,id,version,role));
     }
 

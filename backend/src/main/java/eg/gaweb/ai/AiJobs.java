@@ -65,7 +65,8 @@ class JobService {
         int daily = db.queryForObject("""
             select count(*) from gaweb.ai_jobs where owner_id=? and created>now()-interval '24 hours'
             """, Integer.class,owner);
-        if (daily>=10) throw new ResponseStatusException(TOO_MANY_REQUESTS);
+        if (daily>=db.queryForObject("select daily from gaweb.ai_policy",Integer.class))
+            throw new ResponseStatusException(TOO_MANY_REQUESTS);
         return db.queryForObject("insert into gaweb.ai_jobs(owner_id,task) values (?,?) returning id",
             Long.class,owner,task);
     }

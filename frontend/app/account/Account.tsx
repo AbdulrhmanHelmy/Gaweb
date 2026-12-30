@@ -83,7 +83,7 @@ export default function Account({en}:{en:boolean}){
         <button className="control" type="submit" disabled={busy}>{labels[action]}</button>
       </form>
       {user && <>
-        {user.role==='ADMIN' && <a href="/admin">{en?'Administration':'الإدارة'}</a>}
+        {['ADMIN','MODERATOR'].includes(user.role) && <a href="/admin">{en?'Administration':'الإدارة'}</a>}
         <button className="control mt-5" disabled={busy} onClick={()=>submit('logout',new FormData())}>{labels.logout}</button>
         <details><summary>{labels.delete}</summary>
           <form onSubmit={e=>{e.preventDefault();submit('delete',new FormData(e.currentTarget))}}>
