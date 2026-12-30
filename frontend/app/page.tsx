@@ -4,13 +4,13 @@ import * as motion from 'motion/react-client'
 
 const messages = {
   en: {
-    brand:'Gaweb', switchTo:'العربية', badge:'COMING SOON', slogan:['Play.', 'Learn.', 'Compete.'],
+    brand:'Gaweb', switchTo:'العربية', badge:'Gaweb', account:'Account', studio:'Studio', slogan:['Play.', 'Learn.', 'Compete.'],
     intro:'Turn any topic into a game. Test your knowledge, challenge friends and climb the ranks.',
     explore:'Explore Gaweb', sample:'Sample question', heading:'Inside Gaweb',
     features:['Create your own quizzes','Challenge your friends','Climb the leaderboard']
   },
   ar: {
-    brand:'جاوب', switchTo:'English', badge:'قريبًا', slogan:['العب.', 'اتعلم.', 'اتحدى.'],
+    brand:'جاوب', switchTo:'English', badge:'جاوب', account:'حسابي', studio:'الاستوديو', slogan:['العب.', 'اتعلم.', 'اتحدى.'],
     intro:'حوّل أي موضوع للعبة. اختبر معلوماتك، اتحدى صحابك واطلع في الترتيب.',
     explore:'اكتشف جاوب', sample:'مثال لسؤال', heading:'إيه اللي مستنيك؟',
     features:['اعمل أسئلتك','العب ضد صاحبك','اطلع في الترتيب']
@@ -35,7 +35,11 @@ export default async function Home() {
   return <>
     <header className="flex items-center justify-between">
       <strong className="flex items-center gap-3"><img alt="" width="44" src="/icon.svg"/>{t.brand}</strong>
-      <form action={toggle}><button className="control"><Globe size={19}/>{t.switchTo}</button></form>
+      <nav className="flex gap-2">
+        <a href="/account" className="control">{t.account}</a>
+        <a href="/studio" className="control">{t.studio}</a>
+        <form action={toggle}><button className="control"><Globe size={19}/>{t.switchTo}</button></form>
+      </nav>
     </header>
     <main>
       <section className="hero">

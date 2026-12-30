@@ -7,7 +7,7 @@ for(const width of [390,1440]){
     for(const [lang,dir,label] of [['ar-EG','rtl','English'],['en','ltr','العربية']]){
       await expect(page.locator('html')).toHaveAttribute('lang',lang)
       await expect(page.locator('html')).toHaveAttribute('dir',dir)
-      await page.getByRole('link').click()
+      await page.locator('a[href="#discover"]').click()
       await expect(page).toHaveURL(/#discover$/)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
       await page.evaluate(()=>window.scrollTo(0,0))
@@ -19,3 +19,18 @@ for(const width of [390,1440]){
     await expect(page.locator('html')).toHaveAttribute('dir','rtl')
   })
 }
+
+test('Account and studio navigation',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/')
+  await page.locator('a[href="/account"]').click()
+  await page.getByRole('button',{name:'اعمل حساب',exact:true}).first().click()
+  await page.getByRole('checkbox').check()
+  await expect(page.locator('[name=guardianEmail]')).toBeVisible()
+  await page.locator('a[href="/studio"]').click()
+  await page.getByRole('button',{name:'+ سؤال',exact:true}).click()
+  await expect(page.locator('[name=option]')).toHaveCount(2)
+  await page.getByRole('button',{name:'زوّد اختيار'}).click()
+  await expect(page.locator('[name=option]')).toHaveCount(3)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+})
