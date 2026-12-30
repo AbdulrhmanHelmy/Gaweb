@@ -1,0 +1,53 @@
+name: Foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gaweb
+          POSTGRES_PASSWORD: ephemeral
+        ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: mvn -B -f backend/pom.xml verify
+        env:
+          CONTAINER_TEST: 'true'
+          DB_USER: gaweb
+          DB_PASSWORD: ephemeral
+          DB_URL: jdbc:postgresql://localhost:5432/gaweb
+
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
+      - run: |
+          cp .env.example .env
+          docker compose build
+        env:
+          DB_PASSWORD: ephemeral
+      - uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          severity: CRITICAL,HIGH
+          exit-code: '1'
