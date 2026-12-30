@@ -36,6 +36,7 @@ export default async function Home() {
     <header className="flex items-center justify-between">
       <strong className="flex items-center gap-3"><img alt="" width="44" src="/icon.svg"/>{t.brand}</strong>
       <nav className="flex gap-2 flex-wrap">
+        <a href="/play" className="control">{english?'Play':'العب'}</a>
         <a href="/learn" className="control">{english?'Learn':'اتعلّم'}</a>
         <a href="/account" className="control">{t.account}</a>
         <a href="/studio" className="control">{t.studio}</a>
