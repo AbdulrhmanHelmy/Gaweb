@@ -140,11 +140,13 @@ export default function Studio({en}:{en:boolean}){
         {kinds.map(kind=><button key={kind} className="control" onClick={()=>edit({kind,title:'',language:en?'en':'ar',published:false,visibility:'PRIVATE',version:0,parentId:null,editable:true,data:{}})}>+ {names[kind]}</button>)}
       </div>
       <details><summary>{t('Import JSON','استورد ملف JSON')}</summary>
+        <p>{t('Include all quiz questions in the same file. Up to 100 items, 2 MB.','حط كل أسئلة الاختبار في نفس الملف. لحد ١٠٠ عنصر و٢ ميجابايت.')}</p>
         <input type="file" accept=".json" onChange={event=>{
           const file=event.target.files?.[0]
           if(file) run(async()=>{
+            if(file.size>2000000) throw new Error('413')
             const rows:Item[]=JSON.parse(await file.text())
-            await request(api+'/bulk','POST',rows.map(row=>({...row,id:null,version:0,parentId:null,published:false,visibility:'PRIVATE'})))
+            await request(api+'/import','POST',rows)
             await load()
           })
         }}/>

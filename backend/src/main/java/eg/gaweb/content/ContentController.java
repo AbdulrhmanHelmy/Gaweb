@@ -43,6 +43,10 @@ class ContentController {
         return library.copy(id,actor.getName());
     }
 
+    @PostMapping("/import")
+    List<ContentItem> importDrafts(Principal actor,@RequestBody @NotEmpty @Size(max=100) List<@NotNull @Valid ContentItem> items) {
+        return library.importDrafts(items,actor.getName());
+    }
     @PostMapping("/bulk")
     List<ContentItem> bulk(Principal actor, @RequestBody @NotEmpty @Size(max=100) List<@NotNull @Valid ContentItem> items) {
         return library.bulk(items,actor.getName());

@@ -132,6 +132,38 @@ public class ContentLibrary {
     }
 
     @Transactional
+    public List<ContentItem> importDrafts(@NotEmpty @Size(max=100) List<@NotNull @Valid ContentItem> items,String user) {
+        var sources=new HashSet<Long>();
+        for (var item:items) {
+            if (item.id()!=null) require(item.id()>0 && sources.add(item.id()));
+        }
+        // Resolve dependencies inside the uploaded file only. Never bind a foreign ID to this database.
+        var pending=new ArrayList<>(items);
+        var imported=new HashMap<Long,Long>();
+        var drafts=new ArrayList<ContentItem>();
+        while (!pending.isEmpty()) {
+            int before=pending.size();
+            for (var iterator=pending.iterator();iterator.hasNext();) {
+                var item=iterator.next();
+                if (item.parentId()!=null && sources.contains(item.parentId()) && !imported.containsKey(item.parentId())) continue;
+                var data=new HashMap<>(item.data());
+                if ("QUIZ".equals(item.kind())) {
+                    var refs=ContentRules.references(data);
+                    require(sources.containsAll(refs));
+                    if (!imported.keySet().containsAll(refs)) continue;
+                    data.put("questions",refs.stream().map(imported::get).toList());
+                }
+                var draft=save(new ContentItem(null,item.kind(),item.title(),imported.get(item.parentId()),
+                    item.language(),"PRIVATE",false,data,0,true),user);
+                if (item.id()!=null) imported.put(item.id(),draft.id());
+                drafts.add(draft);
+                iterator.remove();
+            }
+            require(pending.size()<before);
+        }
+        return drafts;
+    }
+    @Transactional
     public List<ContentItem> bulk(@NotEmpty @Size(max=100) List<@NotNull @Valid ContentItem> items,String user) {
         return items.stream().map(item -> save(item,user)).toList();
     }

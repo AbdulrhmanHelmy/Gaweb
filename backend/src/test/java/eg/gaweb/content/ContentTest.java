@@ -39,4 +39,14 @@ class ContentTest {
         var quiz = new ContentItem(null,"QUIZ","Demo",null,"ar","PUBLIC",true,Map.of("questions",List.of(4,5)),0,false);
         assertFalse(library.get(library.save(quiz,"1").id(),"2").editable());
     }
-}
+    @Test void importRekeysNestedDraftsAndQuizReferences() {
+        var bank=new ContentItem(31L,"BANK","Practice",null,"en","PUBLIC",true,Map.of(),1,true);
+        var quiz=new ContentItem(32L,"QUIZ","Revision",31L,"en","PUBLIC",true,Map.of("questions",List.of(4)),1,true);
+        var imported=library.importDrafts(List.of(quiz,library.question(4,"1"),bank),"1");
+        var saved=imported.stream().filter(row->row.kind().equals("QUIZ")).findFirst().orElseThrow();
+        assertTrue(imported.stream().allMatch(row->!row.published() && row.visibility().equals("PRIVATE")));
+        assertEquals("Practice",library.get(saved.parentId(),"1").title());
+        var question=ContentRules.references(saved.data()).getFirst();
+        assertNotEquals(4L,question);
+        assertEquals("QUESTION",library.get(question,"1").kind());
+    }}

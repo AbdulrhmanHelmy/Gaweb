@@ -1,4 +1,4 @@
-name: Foundation
+name: Gaweb verification
 on: [push, pull_request]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
         env:
           POSTGRES_USER: gaweb
           POSTGRES_PASSWORD: ephemeral
-        ports: ['5432:5432']
+        ports: ['55432:5432']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,20 +32,42 @@ jobs:
           CONTAINER_TEST: 'true'
           DB_USER: gaweb
           DB_PASSWORD: ephemeral
-          DB_URL: jdbc:postgresql://localhost:5432/gaweb
+          DB_URL: jdbc:postgresql://localhost:55432/gaweb
 
       - working-directory: frontend
         run: |
           npm ci
           npm audit --audit-level=high
+          npx tsc --noEmit
           npm run build
           npx playwright install --with-deps chromium
           npm test
       - run: |
-          cp .env.example .env
+          sed "s/^DB_PASSWORD=.*/DB_PASSWORD=$DB_PASSWORD/" .env.example > .env
           docker compose build
+          trap 'docker compose down -v' EXIT
+          docker compose up -d
+          curl -fsS --retry 24 --retry-connrefused --retry-delay 3 http://127.0.0.1:8080/actuator/health/readiness
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/api/auth/csrf >/dev/null
+          curl -fsS http://127.0.0.1:3000/play >/dev/null
         env:
           DB_PASSWORD: ephemeral
+      - name: Authenticate two players and settle a duel
+        env:
+          DB_URL: jdbc:postgresql://localhost:55432/gaweb
+          DB_USER: gaweb
+          DB_PASSWORD: ephemeral
+          SPRING_MAIL_HOST: 127.0.0.1
+          SPRING_MAIL_PORT: 25299
+        run: |
+          java -Xmx256m -jar backend/target/gaweb-*.jar > "$RUNNER_TEMP/gaweb.log" &
+          api=$!
+          cd frontend
+          node node_modules/next/dist/bin/next start > "$RUNNER_TEMP/web.log" &
+          web=$!
+          trap 'kill "$web" "$api"' EXIT
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://localhost:8080/actuator/health/readiness
+          node tests/live-room.cjs
       - uses: aquasecurity/trivy-action@master
         with:
           scan-type: fs
