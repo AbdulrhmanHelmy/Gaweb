@@ -54,5 +54,33 @@ class ArenaTest {
         assertEquals(1000,((Number)rewards.mine(first).get("rating")).intValue());
         assertThrows(ResponseStatusException.class,()->arena.answer(code,first,move));
     }
-}
+    @Test
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void concurrentMovesAwardOnce() throws Exception {
+        var user=player();
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var code=arena.create(new Arena.Rules(Arena.Mode.CLASSIC,30,List.of(4L)),user);
+            db.update("update gaweb.games set starts=now()-interval '4 seconds' where code=?",code);
+            var gate=new java.util.concurrent.CyclicBarrier(4);
+            java.util.concurrent.Callable<Boolean> submit=()->{
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    arena.answer(code,user,new Arena.Answer(0,Set.of(1)));
+                    return true;
+                } catch(ResponseStatusException rejected) {
+                    assertEquals(409,rejected.getStatusCode().value());
+                    return false;
+                }
+            };
+            int accepted=0;
+            for(var outcome:pool.invokeAll(Collections.nCopies(4,submit))) {
+                if(outcome.get()) accepted++;
+            }
+            assertEquals(1,accepted);
+            assertEquals(100,((Number)rewards.mine(user).get("xp")).intValue());
+        } finally {
+            db.update("delete from gaweb.accounts where id=?",Long.parseLong(user.getName()));
+        }
+    }}
+
 
