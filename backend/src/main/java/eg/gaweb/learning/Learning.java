@@ -46,7 +46,7 @@ public class Learning {
         long account = Long.parseLong(actor.getName());
         var history = db.query("""
             select a.*,c.title from gaweb.attempts a join gaweb.content c on a.question_id=c.id
-            where account_id=? and (owner_key=? or published and (visibility='PUBLIC'
+            where account_id=? and gaweb.visible(c.id,a.account_id::text,false) and (owner_key=? or published and (visibility='PUBLIC'
             or visibility='RESTRICTED' and exists (select 1 from gaweb.content_access g
                 where g.account_id=a.account_id and g.content_id=c.id)))
             order by a.id desc limit 50
@@ -67,7 +67,7 @@ public class Learning {
                 select due,correct from gaweb.attempts where account_id=? and question_id=c.id
                 and question_version=c.version order by id desc limit 1
             ) last_try on true
-            where c.kind='QUESTION' and c.published and (c.owner_key=? or c.visibility='PUBLIC'
+            where c.kind='QUESTION' and gaweb.visible(c.id,?,false) and c.published and (c.owner_key=? or c.visibility='PUBLIC'
                 or c.visibility='RESTRICTED' and exists (select 1 from gaweb.content_access g
                     where g.account_id=? and g.content_id=c.id))
             and (due is null or due<=now())
@@ -76,7 +76,7 @@ public class Learning {
                 return new Practice(row.getLong("id"),row.getString("title"),row.getString("language"),
                     json.readValue(row.getString("options"),List.class),row.getString("type"),row.getString("hint"),
                     row.getString("image"),row.getString("math"));
-            },account,actor.getName(),account);
+            },account,actor.getName(),actor.getName(),account);
         return new Overview(history,progress,practice);
     }
 

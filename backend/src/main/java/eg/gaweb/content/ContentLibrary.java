@@ -25,12 +25,7 @@ public class ContentLibrary {
         from gaweb.content c cross join (
             select exists(select 1 from gaweb.accounts where id=? and role='ADMIN') as manager
         ) permissions
-        where (owner_key=? or (kind='CURRICULUM' and manager) or (published and (
-            visibility='PUBLIC' or (visibility='UNLISTED' and ?) or
-            (visibility='RESTRICTED' and exists (
-                select 1 from gaweb.content_access a where a.content_id=c.id and a.account_id=?
-            ))
-        )))
+        where not archived and ((kind='CURRICULUM' and manager) or gaweb.visible(c.id,?,?))
         """;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -63,11 +58,11 @@ public class ContentLibrary {
             and (?='' or kind=?) and (?='' or strpos(lower(title),lower(?))>0
                 or strpos(lower((data->'tags')::text),lower(?))>0)
             order by editable desc,id limit 100 offset ?
-            """,this::map,user,Long.valueOf(user),user,false,Long.valueOf(user),kind,kind,query,query,query,page*100L);
+            """,this::map,user,Long.valueOf(user),user,false,kind,kind,query,query,query,page*100L);
     }
 
     public ContentItem get(long id,String user) {
-        return db.query(READ+" and id=?",this::map,user,Long.valueOf(user),user,true,Long.valueOf(user),id)
+        return db.query(READ+" and id=?",this::map,user,Long.valueOf(user),user,true,id)
             .stream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));
     }
 
@@ -89,18 +84,24 @@ public class ContentLibrary {
                     union select c.id,c.parent_id from gaweb.content c join ancestors a on a.parent_id=c.id
                 ) select exists(select 1 from ancestors where id=?)
                 """,Boolean.class,input.parentId(),input.id());
-            require(!Boolean.TRUE.equals(cycle));
+            if (Boolean.TRUE.equals(cycle)) throw new ResponseStatusException(BAD_REQUEST,"INVALID_CONTENT_HIERARCHY");
         }
     }
 
     @Transactional
     public ContentItem save(@Valid @NotNull ContentItem input,String user) {
         if (input.published()) requireAdult(user);
+        if (input.id()!=null && !input.kind().equals("CURRICULUM")) {
+            var existing=get(input.id(),user);
+            if (!existing.editable()) throw new ResponseStatusException(FORBIDDEN);
+        }
         boolean curriculum = input.kind().equals("CURRICULUM");
         if (curriculum && !admin(user)) {
             throw new ResponseStatusException(FORBIDDEN);
         }
         String data = json.writeValueAsString(input.data());
+        if (input.data().containsKey("level") && curriculum)
+            require(input.data().get("level") instanceof String level && level.matches("[A-Z_]{1,40}"));
         require(data.length() <= 16000 && !data.contains("\\u0000") && !input.title().contains("\0"));
         if (input.kind().equals("QUESTION")) ContentRules.question(input.data());
         if (input.kind().equals("QUIZ")) {
@@ -126,8 +127,8 @@ public class ContentLibrary {
             id = input.id();
             int changed = db.update("""
                 update gaweb.content set title=?,parent_id=?,language=?,visibility=?,published=?,data=?::jsonb,
-                    version=version+1, approved=false
-                where id=? and kind=? and version=? and (owner_key=? or ?)
+                    version=version+1, updated_at=now(), approved=false
+                where not archived and id=? and kind=? and version=? and (owner_key=? or ?)
                 """,input.title(),input.parentId(),input.language(),input.visibility(),input.published(),data,
                 id,input.kind(),input.version(),user,curriculum);
             if (changed==0) throw new ResponseStatusException(CONFLICT);
@@ -193,7 +194,7 @@ public class ContentLibrary {
     @Transactional
     public void grant(long id,String user,List<String> emails) {
         requireAdult(user);
-        if (db.queryForList("select id from gaweb.content where id=? and owner_key=? for update",id,user).isEmpty()) {
+        if (db.queryForList("select id from gaweb.content where id=? and not archived and owner_key=? for update",id,user).isEmpty()) {
             throw new ResponseStatusException(NOT_FOUND);
         }
         db.update("delete from gaweb.content_access where content_id=?",id);

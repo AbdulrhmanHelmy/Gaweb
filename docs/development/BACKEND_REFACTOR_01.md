@@ -1,0 +1,20 @@
+# Backend refactoring phase 1
+
+The [HTTP contract](../architecture/API_CONVENTIONS.md#backend-experience-phase-1) includes the route table, example payloads and error handling. The [storage notes](../architecture/DATA_MODEL.md#v17-navigation-and-archival) cover the additive Flyway migration.
+
+## What changed
+
+The authenticated dashboard combines the existing reward calculation, public ranked standings, retained results, learning attempts, active sessions, topics and grade navigation. Latest activity uses the newer of the last match and last practice answer. Accuracy is the fraction of correct practice attempts. Expired rooms cannot supply reliable historical answer counts. The model lacks durable outcome labels for all modes, a practice session boundary, a persisted locale and a level rule. Those fields stay null. Rank requires a public, eligible ranked profile. Recommendations only match configured grades. The mode catalog describes existing code paths. It does not certify every configuration or account's eligibility.
+
+Presence records successful authenticated interactions in one JVM, expires visits at 90 seconds, sweeps every 30 seconds and retains at most 10,000 sessions. Logout removes the session binding. Summary validates session versions, roles, suspension and guardian status in one batch and counts unique accounts. Matches require a start time at or before measurement, future expiry, no cancellation and an unfinished participant. Restart clears presence. Counts rebuild from activity and can undercount after capacity eviction. User agent filtering is heuristic. Heartbeats make no content scan.
+
+Curriculum presents the seeded Egyptian year, 12 grades, terms, secondary branch examples and available sample content. Missing coverage yields empty lists and zero questions. Administrators can extend the tree using the existing admin-only curriculum writes. Legacy single-language labels can lack a translation. Difficulty histograms are pending. Topic summaries carry no answer keys. Parent visibility applies to legacy retrieval, search, public discovery, classroom reads, review queues and existing approved public practice queries. Moderation and ranked competition retain separate approval and pool rules.
+
+Topic writes share the bank transaction, version history and question validator. Deletion archives, retaining historical references. The existing reviewed AI draft flow can save into the same owned bank ID. Keep the review step between the generated draft and the bank write. No live provider is needed. The internal practice selector returns at most 100 IDs after access and review checks. Future gameplay must reauthorize at selection and keep ranked competition on its isolated pool. No gameplay integration or settlement work was added.
+
+## Verification
+
+- Disposable loopback PostgreSQL applied V1 through V17 on a fresh database. A second upgrade fixture at V16 retained an account, private bank, linked question and answer indices, and score 700. Content increased from 54 to 59 rows. The joined preservation and access assertion returned one row. Flyway reported 82 ms for V17 on that fixture.
+- Targeted Maven regression passed 14 tests covering presence, content, experience and AI review. Two additional authenticated and minor-policy checks brought ExperienceTest to 10 passing tests. The initial branch filter and JSON default failures were corrected.
+- Backend Maven clean verify in offline mode took 53.858 seconds. Of 48 tests, 47 passed and one Docker-gated test was skipped. Security, game, socket, learning, rewards and moderation tests ran. PostgreSQL was local. Docker was unavailable. Frontend and live-room workflows fall outside this backend-only change.
+- Dashboard history, resumable matches and the two topic lists are capped at ten each. Question counts use correlated aggregation in the listing query. The dashboard still aggregates eligible ranked results and the recursive access check depends on hierarchy depth. Production-scale latency and load were not measured. Duplication is capped at 100 direct questions. No hosted database, production mail or live AI was used.

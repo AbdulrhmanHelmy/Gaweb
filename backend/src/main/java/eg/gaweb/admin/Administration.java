@@ -114,7 +114,7 @@ public class Administration {
             """,offset));
         result.put("questions",db.queryForList("""
             select id,title,version,approved,data->'options' as choices,data->'answers' as correct
-            from gaweb.content where kind='QUESTION' and published and visibility='PUBLIC'
+            from gaweb.discoverable where kind='QUESTION' and published and visibility='PUBLIC'
             order by approved,id desc limit 20 offset ?
             """,offset).stream().map(row -> {
                 row.put("choices",Objects.toString(row.get("choices")));
@@ -183,7 +183,7 @@ public class Administration {
                 """,id,request.version);
             case APPROVE -> db.update("""
                 update gaweb.content set approved=true where kind='QUESTION' and published and visibility='PUBLIC'
-                and id=? and version=? and not approved and owner_key is distinct from ?
+                and gaweb.visible(id,null,false) and id=? and version=? and not approved and owner_key is distinct from ?
                 """,id,request.version,actor.getName());
             case CANCEL -> db.update("update gaweb.games set cancelled=true where code=? and not cancelled and expires>now()",request.code);
             case LIMIT -> db.update("update gaweb.ai_policy set daily=? where ? between 0 and 100",id,id);

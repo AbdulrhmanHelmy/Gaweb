@@ -120,7 +120,7 @@ public class Classrooms {
         allowed(owner || Boolean.TRUE.equals(db.queryForObject(
             "select exists(select 1 from gaweb.members where circle=? and person=?)",Boolean.class,id,user)));
         var tasks = db.query("""
-            select c.id,c.title from gaweb.tasks t join gaweb.content c on c.id=t.question
+            select c.id,c.title from gaweb.tasks t join gaweb.discoverable c on c.id=t.question
             where t.circle=? and c.published and c.visibility='PUBLIC' order by t.assigned desc limit 100
             """,(rs,n)->new Task(rs.getLong(1),rs.getString(2)),id);
         var members = db.query("""
@@ -143,7 +143,7 @@ public class Classrooms {
     public void assign(Principal actor,@PathVariable int id,@PathVariable long question) {
         allowed(db.update("""
             insert into gaweb.tasks(circle,question) select r.id,c.id from gaweb.circles r
-            join gaweb.accounts a on a.id=r.owner join gaweb.content c on c.id=?
+            join gaweb.accounts a on a.id=r.owner join gaweb.discoverable c on c.id=?
             where r.id=? and r.owner=? and r.classroom and (r.deadline is null or r.deadline<now()) and a.role in ('TEACHER','ADMIN')
             and c.published and c.visibility='PUBLIC' and c.kind='QUESTION'
             on conflict do nothing

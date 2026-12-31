@@ -120,14 +120,14 @@ public class Arena {
             Collections.shuffle(rounds,random);
         } else {
             List<Long> questions=mode==Mode.DAILY ? db.queryForList("""
-                select id from gaweb.content where kind='QUESTION' and visibility='PUBLIC' and published and approved
+                select id from gaweb.discoverable where kind='QUESTION' and visibility='PUBLIC' and published and approved
                 order by md5(id::text || current_date::text) limit 10
                 """,Long.class) : rules.questions();
             for(long id:questions) {
                 var rows=db.query("""
                     select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
                         'math',data->'math','image',data->'image')::text
-                    from gaweb.content where id=? and kind='QUESTION' and visibility='PUBLIC' and published and approved
+                    from gaweb.discoverable where id=? and kind='QUESTION' and visibility='PUBLIC' and published and approved
                     """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),id);
                 check(rows.size()==1);
                 rounds.add(rows.getFirst());

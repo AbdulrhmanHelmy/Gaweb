@@ -31,9 +31,7 @@ public class Rewards {
         db.update("update gaweb.accounts set time_zone=? where id=?",input.timeZone(),Long.valueOf(actor.getName()));
     }
 
-    @GetMapping
-    public Map<String,Object> mine(Principal principal) {
-        long id=Long.parseLong(principal.getName());
+    Map<String,Object> totals(long id) {
         var summary=db.queryForMap("""
             select count(*) as matches, coalesce(sum(score),0) as xp,
             1000+coalesce(sum(rating_delta),0) as rating,
@@ -62,6 +60,13 @@ public class Rewards {
                 having max(day)>=(now() at time zone ?)::date-1 order by run desc limit 1),0)
             """,Long.class,zone,id,zone,id,zone,zone));
         summary.put("league",league(((Number)summary.get("rating")).longValue()));
+        return summary;
+    }
+
+    @GetMapping
+    public Map<String,Object> mine(Principal principal) {
+        long id=Long.parseLong(principal.getName());
+        var summary=totals(id);
         var season=db.queryForMap("""
             select max(s.id) as id,1000+coalesce(sum(r.rating_delta),0) as rating
             from gaweb.seasons s left join gaweb.results r on r.player=? and r.mode='RANKED'

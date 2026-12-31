@@ -17,8 +17,19 @@ public class Gaweb {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, AccountService accounts) throws Exception {
-        return http.addFilterAfter(new SessionCheck(accounts), SecurityContextHolderFilter.class)
+    SecurityFilterChain security(HttpSecurity http, AccountService accounts, eg.gaweb.accounts.Presence presence) throws Exception {
+        return http.addFilterAfter(new SessionCheck(accounts,presence), SecurityContextHolderFilter.class)
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((req,res,error)->{
+                    res.setStatus(req.getRequestURI().startsWith("/api/")?401:403);
+                    res.setContentType("application/json");
+                    res.getWriter().write("{\"code\":\"AUTHENTICATION_REQUIRED\"}");
+                })
+                .accessDeniedHandler((req,res,error)->{
+                    res.setStatus(403);
+                    res.setContentType("application/json");
+                    res.getWriter().write("{\"code\":\"ACCESS_DENIED\"}");
+                }))
             .authorizeHttpRequests(auth -> auth
             .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
             .requestMatchers("/api/auth/csrf", "/api/auth/register", "/api/auth/login",

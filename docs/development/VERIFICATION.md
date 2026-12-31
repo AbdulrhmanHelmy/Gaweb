@@ -76,3 +76,9 @@ The phase labels identify scope. Independent components landed in parallel. Appl
 - 89de832 Phase 5: advance knockout brackets, persist adventure checkpoints, configure bots and replay matches
 - bae12b6 Phase 5: validate the frontend socket origin and acknowledge room membership before updates
 - 184b58b Phase 5: rekey quiz imports atomically and exercise live duels and container readiness in CI
+
+## Backend experience phase 1
+
+[Implementation and evidence](BACKEND_REFACTOR_01.md) · [HTTP contracts](../architecture/API_CONVENTIONS.md#backend-experience-phase-1) · [V17 model](../architecture/DATA_MODEL.md#v17-navigation-and-archival)
+
+Backend clean verify completed in 53.858 seconds with 47 passing, zero failures, zero errors and one container-only skip. Fresh Flyway V1–V17 and a representative V16 upgrade passed on disposable PostgreSQL. The upgrade preserved a private question's original ID, parent, answers, owner and result. No frontend work or subsequent backend phase is included.

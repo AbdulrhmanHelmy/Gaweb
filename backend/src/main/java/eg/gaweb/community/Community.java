@@ -39,7 +39,7 @@ public class Community {
         return db.query("""
             select c.id,c.title,c.language,c.kind,case when a.public_profile and not a.minor then a.name end,
                 coalesce(m.saved,false),m.stars,p.rating,m.reaction,p.recent
-            from gaweb.content c left join gaweb.accounts a on a.id::text=c.owner_key
+            from gaweb.discoverable c left join gaweb.accounts a on a.id::text=c.owner_key
             left join gaweb.reactions m on m.item=c.id and m.person=?
             left join gaweb.connections link on link.person=? and link.target=a.id
             left join gaweb.connections other on other.person=a.id and other.target=?
@@ -63,7 +63,7 @@ public class Community {
         long user = Long.parseLong(actor.getName());
         requireRow(db.update("""
             insert into gaweb.reactions(person,item,saved,stars,reaction)
-            select ?,id,?,?,? from gaweb.content c where id=? and published and visibility='PUBLIC'
+            select ?,id,?,?,? from gaweb.discoverable c where id=? and published and visibility='PUBLIC'
             and (owner_key is distinct from ? or (?::integer is null and ?::text is null))
             and not exists(select 1 from gaweb.connections where blocked and
                 ((person=? and target::text=c.owner_key) or (target=? and person::text=c.owner_key)))
@@ -76,7 +76,7 @@ public class Community {
     public void report(Principal actor,@PathVariable long id,@Valid @RequestBody Flag flag) {
         db.update("""
             insert into gaweb.reports(reporter,item,reason)
-            select ?,id,? from gaweb.content where id=? and published and visibility='PUBLIC' on conflict do nothing
+            select ?,id,? from gaweb.discoverable where id=? and published and visibility='PUBLIC' on conflict do nothing
             """,Long.valueOf(actor.getName()),flag.reason(),id);
     }
 

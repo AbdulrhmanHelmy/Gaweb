@@ -15,15 +15,25 @@ class ContentController {
         this.library = library;
     }
 
+    private ContentItem summary(ContentItem item) {
+        if (item.editable() || !item.kind().equals("QUESTION") || item.parentId()==null
+                || Boolean.TRUE.equals(item.data().get("reusable"))) return item;
+        var data=new java.util.HashMap<>(item.data());
+        data.remove("answers");
+        data.remove("explanation");
+        return new ContentItem(item.id(),item.kind(),item.title(),item.parentId(),item.language(),
+            item.visibility(),item.published(),data,item.version(),false);
+    }
+
     @GetMapping
     List<ContentItem> search(Principal actor, @RequestParam(defaultValue="") @Size(max=20) String kind,
         @RequestParam(defaultValue="") @Size(max=150) String q, @RequestParam(defaultValue="0") @Min(0) int page) {
-        return library.search(actor.getName(),kind,q,page);
+        return library.search(actor.getName(),kind,q,page).stream().map(this::summary).toList();
     }
 
     @GetMapping("/{id}")
     ContentItem read(Principal actor, @PathVariable long id) {
-        return library.get(id,actor.getName());
+        return summary(library.get(id,actor.getName()));
     }
 
     @PostMapping
