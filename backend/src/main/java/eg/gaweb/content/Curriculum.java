@@ -11,7 +11,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/curriculum")
 public class Curriculum {
     public record Node(long id,String type,String nameAr,String nameEn,Long parentId,int displayOrder,
-                       boolean hasChildren,boolean published,long questionCount,List<String> languages,
+                       boolean hasChildren,boolean published,long questionCount,long playableCount,List<String> languages,
                        String provenance) {}
 
     private final JdbcTemplate db;
@@ -54,6 +54,8 @@ public class Curriculum {
               case when owner_key is null and (id<=203 or data->>'demo'='true') then 'DEMO' when visibility='PRIVATE' then 'PRIVATE'
                 when approved then 'REVIEWED' else 'COMMUNITY' end origin,exists(select from gaweb.content c where c.parent_id=r.id and gaweb.visible(c.id,?,false)) children,
               (select count(*) from tree where root=r.id and kind='QUESTION') total,
+              (select count(*) from tree t join gaweb.content q on q.id=t.id where root=r.id and t.kind='QUESTION'
+                and (q.owner_key=? or q.approved)) playable,
               array(select distinct language from tree where root=r.id and kind='QUESTION' order by language) langs
             from roots r order by id
             """,(r,i)->{
@@ -64,11 +66,10 @@ public class Curriculum {
                 if (r.getString("english")!=null) labels[1]=r.getString("english");
                 if (r.getString("arabic")!=null) labels[0]=r.getString("arabic");
                 return new Node(key,type,labels[0],labels[1],r.getObject("parent_id",Long.class),
-                    type.equals("GRADE") && key>=102 && key<=139 ? (int)((key-102-(key>=120?2:0)-(key>=131?2:0))/3+1)
-                    : r.getInt("sort_order"),r.getBoolean("children"),r.getBoolean("published"),r.getLong("total"),
+                    r.getInt("sort_order"),r.getBoolean("children"),r.getBoolean("published"),r.getLong("total"),r.getLong("playable"),
                     Arrays.asList((String[])r.getArray("langs").getArray()),
                     r.getString("origin"));
-            },user,level,level,parent,parent,id,id,page*50L,user,user);
+            },user,level,level,parent,parent,id,id,page*50L,user,user,user);
     }
 
     private String[] labels(long key,String title) {

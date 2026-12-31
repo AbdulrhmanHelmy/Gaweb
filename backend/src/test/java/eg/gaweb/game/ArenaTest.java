@@ -169,6 +169,34 @@ class ArenaTest {
     }
 
     @Test
+    void survivalCountsTimeoutOnceAndRejectsReplays() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.SURVIVAL,10,List.of(4L,4L,4L,4L)),user);
+        beginRound(code);
+        assertEquals(3,arena.view(code,user).get("lives"));
+        var miss=new Arena.Answer(0,Set.of(0));
+        assertEquals(2,arena.answer(code,user,miss).get("lives"));
+        assertThrows(ResponseStatusException.class,()->arena.answer(code,user,miss));
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '21 seconds' where code=?",code);
+        assertEquals(1,arena.view(code,user).get("lives"));
+        assertEquals(1,arena.view(code,user).get("lives"));
+        var end=arena.answer(code,user,new Arena.Answer(2,Set.of(0)));
+        assertEquals(true,end.get("finished"));
+        assertEquals(0,end.get("lives"));
+        assertEquals(3,db.queryForObject("select count(*) from gaweb.moves where game=?",Integer.class,code));
+    }
+
+    @Test
+    void survivalFinishesShortDeckWithLivesLeft() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.SURVIVAL,10,List.of(4L)),user);
+        beginRound(code);
+        var end=arena.answer(code,user,new Arena.Answer(0,Set.of(1)));
+        assertEquals(true,end.get("finished"));
+        assertEquals(3,end.get("lives"));
+    }
+
+    @Test
     void rejectsReplay() {
         var first=player();
         var code=arena.create(new Arena.Rules(Arena.Mode.CLASSIC,30,List.of(4L)),first);

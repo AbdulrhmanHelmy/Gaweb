@@ -82,8 +82,9 @@ public class Presence {
         var now=clock.instant();
         long matches=db.queryForObject("""
             select count(*) from gaweb.games g where starts<=? and expires>? and not cancelled
-              and exists(select from gaweb.players p where p.game=g.code and not finished)
-            """,Long.class,java.sql.Timestamp.from(now),java.sql.Timestamp.from(now));
+              and exists(select from gaweb.players p where p.game=g.code and not finished and turn<jsonb_array_length(g.rounds)
+                and g.starts + g.seconds * jsonb_array_length(g.rounds) * interval '1 second'>?)
+            """,Long.class,java.sql.Timestamp.from(now),java.sql.Timestamp.from(now),java.sql.Timestamp.from(now));
         return new Summary(count,matches,90,now);
     }
 }

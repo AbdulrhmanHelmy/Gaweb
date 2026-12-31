@@ -16,7 +16,7 @@ import static org.springframework.http.HttpStatus.*;
 @RequestMapping("/api/games")
 @Transactional
 public class Arena {
-    enum Mode {
+    public enum Mode {
         CLASSIC, RANKED, FRIENDLY, BOT, SPEED, SURVIVAL, TEAM, ROYALE,
         ROOM, DAILY, TOURNAMENT, ADVENTURE, CARDS, EXAM, ASYNC;
 
@@ -27,13 +27,16 @@ public class Arena {
             };
         }
     }
-    enum Difficulty {
+    public enum Difficulty {
         EASY(35), MEDIUM(65), HARD(90);
         final int accuracy;
         Difficulty(int accuracy) { this.accuracy=accuracy; }
     }
-    record Rules(@NotNull Mode mode, @Min(5) @Max(120) int seconds,
-                 @NotNull @Size(max=30) List<@Positive @NotNull Long> questions, Difficulty difficulty) {
+    public record Rules(@NotNull Mode mode, @Min(5) @Max(120) int seconds,
+                 @NotNull @Size(max=30) List<@Positive @NotNull Long> questions, Difficulty difficulty, @Positive Long sourceId) {
+        Rules(Mode mode,int seconds,List<Long> questions,Difficulty difficulty) {
+            this(mode,seconds,questions,difficulty,null);
+        }
         Rules(Mode mode,int seconds,List<Long> questions) {
             this(mode,seconds,questions,Difficulty.MEDIUM);
         }
@@ -44,7 +47,9 @@ public class Arena {
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
     private final RoomSocket socket;
-    public Arena(JdbcTemplate db, ObjectMapper mapper, RoomSocket socket) {
+    private final eg.gaweb.content.Selection selection;
+    public Arena(JdbcTemplate db, ObjectMapper mapper, RoomSocket socket, eg.gaweb.content.Selection selection) {
+        this.selection=selection;
         this.socket=socket;
         this.db=db;
         this.mapper=mapper;
@@ -79,6 +84,11 @@ public class Arena {
         db.queryForObject("select id from gaweb.accounts where id=? for update", Long.class,player);
         check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now()",Integer.class,player)<20);
         Mode mode=rules.mode();
+        if (rules.sourceId()!=null) {
+            check(mode!=Mode.RANKED && mode!=Mode.DAILY && rules.questions().isEmpty());
+            var ids=selection.practice(user.getName(),rules.sourceId()).stream().limit(30).toList();
+            rules=new Rules(mode,rules.seconds(),ids,rules.difficulty(),rules.sourceId());
+        }
         if(mode.lobby() || mode==Mode.ASYNC) eligible(player);
         if (mode==Mode.RANKED) {
             db.execute("select pg_advisory_xact_lock(38157)");
@@ -127,8 +137,8 @@ public class Arena {
                 var rows=db.query("""
                     select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
                         'math',data->'math','image',data->'image')::text
-                    from gaweb.discoverable where id=? and kind='QUESTION' and visibility='PUBLIC' and published and approved
-                    """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),id);
+                    from gaweb.content where id=? and kind='QUESTION' and (published and approved and gaweb.visible(id,null,false) or ? and gaweb.visible(id,?,true))
+                    """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),id,rules.sourceId()!=null && !mode.lobby() && mode!=Mode.ASYNC,user.getName());
                 check(rows.size()==1);
                 rounds.add(rows.getFirst());
             }
@@ -247,7 +257,9 @@ public class Arena {
         check(game.get("rules")!=null && !Set.of("RANKED","DAILY").contains(game.get("mode")));
         check(db.queryForObject("select exists(select from gaweb.players where game=? and player=? and finished)",
             Boolean.class,code,Long.valueOf(user.getName())));
-        return create(mapper.readValue((String)game.get("rules"),Rules.class),user);
+        var rules=mapper.readValue((String)game.get("rules"),Rules.class);
+        if (rules.sourceId()!=null) rules=new Rules(rules.mode(),rules.seconds(),List.of(),rules.difficulty(),rules.sourceId());
+        return create(rules,user);
     }
 
     @GetMapping("/history")
@@ -341,10 +353,16 @@ public class Arena {
                 "select count(*)*100 from generate_series(1,?) i where abs(hashtext(? || i::text)::bigint)%100<?",
                 Integer.class,turn,code.toString(),game.get("difficulty")));
         }
-        if(mode==Mode.ADVENTURE) {
+        int lives = 3;
+        if(mode==Mode.ADVENTURE || mode==Mode.SURVIVAL) {
             int misses=db.queryForObject("select count(*) from gaweb.moves where game=? and player=? and not correct",
                 Integer.class,code,player);
-            result.put("cleared",turn-misses);
+            if (mode == Mode.SURVIVAL) {
+                lives = Math.max(0, lives - misses);
+                result.put("lives", lives);
+            } else {
+                result.put("cleared",turn-misses);
+            }
         }
         if((boolean)me.get("finished") || elapsed<0) {
             check(answer==null);
@@ -362,8 +380,11 @@ public class Arena {
         }
         check(answer==null || answer.turn()==turn);
         boolean right=remaining>0 && answer!=null && round.answers().equals(answer.choices());
+        if (mode == Mode.SURVIVAL && !right) {
+            result.put("lives", Math.max(0, lives - 1));
+        }
         boolean done=turn+1==deck.length || (mode==Mode.SPEED && remaining<=0)
-            || (!right && (mode==Mode.SURVIVAL || mode==Mode.ADVENTURE || mode==Mode.ROYALE));
+            || (!right && ((mode == Mode.SURVIVAL && lives <= 1) || mode==Mode.ADVENTURE || mode==Mode.ROYALE));
         db.update("insert into gaweb.moves values(?,?,?,?)",code,player,turn,right);
         db.update("update gaweb.players set turn=turn+1,score=score+?,finished=? where game=? and player=?",
             right?100:0,done,code,player);

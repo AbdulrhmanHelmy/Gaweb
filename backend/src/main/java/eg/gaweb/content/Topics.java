@@ -289,12 +289,12 @@ public class Topics {
         boolean published=Objects.requireNonNullElse(q.published(),previous!=null && previous.published());
         if (published && db.queryForObject("select minor from gaweb.accounts where id=?",Boolean.class,Long.valueOf(user)))
             throw new ResponseStatusException(FORBIDDEN,"PUBLICATION_NOT_PERMITTED");
-        return store(bank,previous==null?null:previous.id(),q.text(),q.language(),data,published,
+        return store(bank,previous==null?null:previous.id(),q.text(),q.language(),data,previous == null ? bank.visibility() : previous.visibility(),published,
             Objects.requireNonNullElse(q.version(),0),user);
     }
 
     private ContentItem store(ContentItem bank,Long id,String title,String language,Map<String,Object> data,
-            boolean published,int version,String user) {
+            String visibility,boolean published,int version,String user) {
         db.queryForList("select pg_advisory_xact_lock(3003)");
         if (id!=null && version<=0) throw new ResponseStatusException(CONFLICT,"VERSION_CONFLICT");
         if (db.queryForObject("""
@@ -303,7 +303,7 @@ public class Topics {
             """,Boolean.class,bank.id(),title.strip(),id))
             throw new ResponseStatusException(CONFLICT,"DUPLICATE_QUESTION");
         return library.save(new ContentItem(id,"QUESTION",title.strip(),bank.id(),
-            Objects.requireNonNullElse(language,bank.language()),"PUBLIC",published,data,version,true),user);
+            Objects.requireNonNullElse(language,bank.language()),visibility,published,data,version,true),user);
     }
 
     @PostMapping("/{id}/duplicate")
@@ -333,7 +333,7 @@ public class Topics {
                 && (source.parentId()==null || !Boolean.TRUE.equals(checked(source.parentId(),actor.getName(),"BANK",false).data().get("reusable"))))
             throw new ResponseStatusException(FORBIDDEN);
         var bank=checked(destination,actor.getName(),"BANK",true);
-        return question(store(bank,copy?null:id,source.title(),source.language(),source.data(),
+        return question(store(bank,copy?null:id,source.title(),source.language(),source.data(),source.visibility(),
             !copy && source.published(),version==null?0:version,actor.getName()));
     }
 }

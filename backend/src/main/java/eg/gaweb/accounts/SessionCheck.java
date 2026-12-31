@@ -33,9 +33,8 @@ public final class SessionCheck extends OncePerRequestFilter {
         }
         var session=request.getSession(false);
         String path=request.getRequestURI();
-        chain.doFilter(request, response);
         if (session!=null && auth!=null && auth.getDetails() instanceof Long version &&
-                response.getStatus()<400 && path.matches("/api/(dashboard|presence/heartbeat|games/.*|topics.*|curriculum/.*|questions/.*|learning.*)") &&
+                path.matches("/api/(dashboard|presence/heartbeat|games/.*|topics.*|curriculum/.*|questions/.*|learning.*)") &&
                 !String.valueOf(request.getHeader("User-Agent")).matches("(?i).*(bot|spider|crawler|monitor|probe).*")) {
             try {
                 presence.activity(session,Long.parseLong(auth.getName()),version,
@@ -44,5 +43,6 @@ public final class SessionCheck extends OncePerRequestFilter {
                 // Concurrent logout has already unbound this session.
             }
         }
+        chain.doFilter(request, response);
     }
 }

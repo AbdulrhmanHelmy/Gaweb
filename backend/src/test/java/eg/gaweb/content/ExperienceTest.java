@@ -49,6 +49,18 @@ class ExperienceTest {
             203L,null,null,List.of("test"),false,questions);
     }
 
+    @Autowired eg.gaweb.game.Arena arena;
+
+    @Test void ownerCanPlayDraftWithoutSharingIt() {
+        var actor=account(false);
+        var topic=topics.create(actor,input(List.of(sample("Private round",List.of(0),null))));
+        var code=arena.create(new eg.gaweb.game.Arena.Rules(eg.gaweb.game.Arena.Mode.CLASSIC,30,List.of(),null,topic.id()),actor);
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '1 second' where code=?",code);
+        assertEquals("Private round",arena.view(code,actor).get("title"));
+        assertThrows(ResponseStatusException.class,()->arena.create(
+            new eg.gaweb.game.Arena.Rules(eg.gaweb.game.Arena.Mode.CLASSIC,30,List.of(),null,topic.id()),account(false)));
+    }
+
     @Test void topicLifecycle() {
         var actor=account(false);
         var other=account(false);
@@ -159,7 +171,7 @@ class ExperienceTest {
         long id=Long.parseLong(actor.getName());
         db.update("insert into gaweb.results(game,player,mode,score) values (?,?,'RANKED',500)",UUID.randomUUID(),id);
         var code=UUID.randomUUID();
-        db.update("insert into gaweb.games(code,host,mode,rounds,seconds,starts) values (?,?,'CLASSIC','[]',10,now())",code,id);
+        db.update("insert into gaweb.games(code,host,mode,rounds,seconds,starts) values (?,?,'CLASSIC','[{}]',10,now())",code,id);
         db.update("insert into gaweb.players(game,player) values (?,?)",code,id);
         var mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
         mvc.perform(get("/api/dashboard")).andExpect(status().isUnauthorized());
@@ -179,6 +191,7 @@ class ExperienceTest {
 
     private void verifyHome(org.springframework.test.web.servlet.MockMvc mvc,MockHttpSession session,long id) throws Exception {
         mvc.perform(get("/api/dashboard").session(session)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.platform.onlineUsers").value(1))
             .andExpect(jsonPath("$.statistics.rankedMatches").value(1))
             .andExpect(jsonPath("$.user.xp").value(500))
             .andExpect(jsonPath("$.games.length()").value(15));
