@@ -84,6 +84,7 @@ public class Arena {
         db.queryForObject("select id from gaweb.accounts where id=? for update", Long.class,player);
         check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now()",Integer.class,player)<20);
         Mode mode=rules.mode();
+        if (mode==Mode.DAILY) rules=new Rules(mode,30,List.of());
         if (rules.sourceId()!=null) {
             check(mode!=Mode.RANKED && mode!=Mode.DAILY && rules.questions().isEmpty());
             var ids=selection.practice(user.getName(),rules.sourceId()).stream().limit(30).toList();
@@ -321,6 +322,11 @@ public class Arena {
         if(mode==Mode.RANKED && people.stream().anyMatch(row->!(boolean)row.get("finished"))) {
             people.stream().filter(row->!row.get("player").equals(player)).forEach(row->row.put("score",0));
         }
+        if(!spectator) {
+            result.put("myScore",me.get("score"));
+            result.put("hits",(int)me.get("score")/100);
+            result.put("missed",(int)me.get("turn")-(int)me.get("score")/100);
+        }
         result.put("players",people);
         if (mode==Mode.TEAM && game.get("starts")!=null) {
             int[] totals=new int[2];
@@ -351,13 +357,14 @@ public class Arena {
             return result;
         }
         if(mode==Mode.TOURNAMENT) {
-            return tournament(code,player,answer,game,deck,people,elapsed);
+            result.putAll(tournament(code,player,answer,game,deck,people,elapsed));
+            return result;
         }
         long remaining=(mode==Mode.SPEED || mode==Mode.ADVENTURE?seconds:(turn+1)*seconds)-elapsed;
         result.put("turn",turn);
         result.put("total",deck.length);
         result.put("countdown",Math.max(0,-elapsed));
-        result.put("remaining",Math.max(0,remaining));
+        if(mode!=Mode.CARDS) result.put("remaining",Math.max(0,remaining));
         if(mode==Mode.BOT) {
             result.put("accuracy",game.get("difficulty"));
             result.put("bot",db.queryForObject(

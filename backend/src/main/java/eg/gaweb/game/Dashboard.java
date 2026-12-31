@@ -75,7 +75,7 @@ class Dashboard {
             select code,mode,expires from gaweb.games join gaweb.players on game=code
             where player=? and not finished and not cancelled and expires>now() order by expires limit 10
             """,(r,n)->new Session(r.getObject(1,UUID.class),r.getString(2),r.getTimestamp(3).toInstant()),id);
-        return new Home(profile,stats,presence.summary(),recent,resume,topics.recent(user),catalog(),topics.owned(user),
+        return new Home(profile,stats,presence.summary(),recent,resume,topics.recent(user),catalog(actor),topics.owned(user),
             profile.grade()==null?List.of():curriculum.grades(user,profile.grade()));
     }
 
@@ -83,29 +83,36 @@ class Dashboard {
         String category,int minPlayers,int maxPlayers,boolean multiplayerRequired,boolean rated,
         String availability,String unavailableReason) {}
 
-    private static Game game(Arena.Mode mode,String ar,String en,String arText,String enText,String category,int max) {
+    private static Game game(boolean eligible,Arena.Mode mode,String ar,String en,String arText,String enText,String category,int max) {
         boolean multi=mode.lobby() || mode==Arena.Mode.ASYNC;
         return new Game(mode,ar,en,arText,enText,category,multi?2:1,max,multi,mode==Arena.Mode.RANKED,
-            "IMPLEMENTED",null);
+            multi && !eligible ? "LOCKED" : switch(mode) {
+                case DAILY, RANKED -> "AUTOMATIC";
+                default -> "SOURCE_REQUIRED";
+            },multi && !eligible ? "MULTIPLAYER_RESTRICTED" : null);
     }
 
     @GetMapping("/games/catalog")
-    List<Game> catalog() {
+    List<Game> catalog(Principal actor) {
+        boolean eligible=db.queryForObject("""
+            select verified and not suspended and (not minor or (multiplayer_allowed and guardian_id is not null))
+            from gaweb.accounts where id=?
+            """,Boolean.class,Long.valueOf(actor.getName()));
         return List.of(
-            game(Arena.Mode.CLASSIC,"كلاسيك","Classic","حل الأسئلة على مهلك","Play a solo round","PRACTICE",1),
-            game(Arena.Mode.RANKED,"تصنيف","Ranked","نافس على الترتيب","Compete for rating","COMPETITIVE",2),
-            game(Arena.Mode.FRIENDLY,"ودي","Friendly","العب مع صاحبك","Challenge a friend","SOCIAL",2),
-            game(Arena.Mode.BOT,"ضد الكمبيوتر","Bot","واجه الكمبيوتر","Play a computer opponent","PRACTICE",1),
-            game(Arena.Mode.SPEED,"سرعة","Speed","جاوب قبل الوقت ما يخلص","Race the clock","TIMED",1),
-            game(Arena.Mode.SURVIVAL,"بقاء","Survival","كمّل من غير غلط","Keep answering correctly","PRACTICE",1),
-            game(Arena.Mode.TEAM,"فرق","Team","اجمع نقط مع فريقك","Score together","SOCIAL",32),
-            game(Arena.Mode.ROYALE,"آخر لاعب","Royale","حاول تفضل للآخر","Stay in the elimination round","SOCIAL",32),
-            game(Arena.Mode.ROOM,"أوضة","Room","العب مع المجموعة","Join a group game","SOCIAL",32),
-            game(Arena.Mode.DAILY,"تحدي النهارده","Daily","جرّب أسئلة اليوم","Try today's selection","CHALLENGE",1),
-            game(Arena.Mode.TOURNAMENT,"بطولة","Tournament","اتأهل للدور الجاي","Advance through rounds","SOCIAL",32),
-            game(Arena.Mode.ADVENTURE,"مغامرة","Adventure","عدّي المراحل","Progress along a route","CHALLENGE",1),
-            game(Arena.Mode.CARDS,"كروت","Cards","راجع بالكروت","Review flashcards","STUDY",1),
-            game(Arena.Mode.EXAM,"امتحان","Exam","اختبر نفسك","Take a practice test","STUDY",1),
-            game(Arena.Mode.ASYNC,"كل واحد في وقته","Async","العب دورك وقت ما يناسبك","Play at different times","SOCIAL",32));
+            game(eligible,Arena.Mode.CLASSIC,"كلاسيك","Classic","حل الأسئلة على مهلك","Play a solo round","PRACTICE",1),
+            game(eligible,Arena.Mode.RANKED,"تصنيف","Ranked","نافس على الترتيب","Compete for rating","COMPETITIVE",2),
+            game(eligible,Arena.Mode.FRIENDLY,"ودي","Friendly","العب مع صاحبك","Challenge a friend","SOCIAL",2),
+            game(eligible,Arena.Mode.BOT,"ضد الكمبيوتر","Bot","واجه الكمبيوتر","Play a computer opponent","PRACTICE",1),
+            game(eligible,Arena.Mode.SPEED,"سرعة","Speed","جاوب قبل الوقت ما يخلص","Race the clock","TIMED",1),
+            game(eligible,Arena.Mode.SURVIVAL,"بقاء","Survival","كمّل من غير غلط","Keep answering correctly","PRACTICE",1),
+            game(eligible,Arena.Mode.TEAM,"فرق","Team","اجمع نقط مع فريقك","Score together","SOCIAL",32),
+            game(eligible,Arena.Mode.ROYALE,"آخر لاعب","Royale","حاول تفضل للآخر","Stay in the elimination round","SOCIAL",32),
+            game(eligible,Arena.Mode.ROOM,"أوضة","Room","العب مع المجموعة","Join a group game","SOCIAL",32),
+            game(eligible,Arena.Mode.DAILY,"تحدي النهارده","Daily","جرّب أسئلة اليوم","Try today's selection","CHALLENGE",1),
+            game(eligible,Arena.Mode.TOURNAMENT,"بطولة","Tournament","اتأهل للدور الجاي","Advance through rounds","SOCIAL",32),
+            game(eligible,Arena.Mode.ADVENTURE,"مغامرة","Adventure","عدّي المراحل","Progress along a route","CHALLENGE",1),
+            game(eligible,Arena.Mode.CARDS,"كروت","Cards","راجع بالكروت","Review flashcards","STUDY",1),
+            game(eligible,Arena.Mode.EXAM,"امتحان","Exam","اختبر نفسك","Take a practice test","STUDY",1),
+            game(eligible,Arena.Mode.ASYNC,"كل واحد في وقته","Async","العب دورك وقت ما يناسبك","Play at different times","SOCIAL",32));
     }
 }
