@@ -61,6 +61,20 @@ class ExperienceTest {
             new eg.gaweb.game.Arena.Rules(eg.gaweb.game.Arena.Mode.CLASSIC,30,List.of(),null,topic.id()),account(false)));
     }
 
+    @Test void publishingOnlyPromotesSelectedDrafts() {
+        var owner=account(false);
+        var bank=topics.create(owner,input(List.of(sample("First",List.of(0),null),sample("Second",List.of(1),null))));
+        var items=topics.questions(owner,bank.id(),0,"");
+        var chosen=items.getFirst();
+        var draft=items.getLast();
+        var published=topics.publish(owner,bank.id(),new Topics.Publication(bank.version(),Set.of(chosen.id())));
+        assertTrue(published.published());
+        assertEquals("UNREVIEWED",published.moderation());
+        assertTrue(library.get(chosen.id(),owner.getName()).published());
+        assertEquals("PRIVATE",library.get(draft.id(),owner.getName()).visibility());
+        assertFalse(library.get(draft.id(),owner.getName()).published());
+    }
+
     @Test void topicLifecycle() {
         var actor=account(false);
         var other=account(false);

@@ -198,6 +198,28 @@ public class Topics {
         return topic(actor,id);
     }
 
+    record Publication(@Positive int version,
+        @NotEmpty @Size(max=100) Set<@Positive @NotNull Long> questions) {}
+
+    @PostMapping("/{id}/publish")
+    Topic publish(Principal actor,@PathVariable long id,@Valid @RequestBody Publication input) {
+        String user=actor.getName();
+        db.queryForList("select pg_advisory_xact_lock(3003)");
+        var bank=checked(id,user,"BANK",true);
+        if (bank.version()!=input.version()) throw new ResponseStatusException(CONFLICT,"VERSION_CONFLICT");
+        var selected=input.questions().stream().sorted().map(key->checked(key,user,"QUESTION",true)).toList();
+        for (var item:selected) {
+            if (!Objects.equals(item.parentId(),id)) throw new ResponseStatusException(BAD_REQUEST,"INVALID_SELECTION");
+        }
+        for (var item:selected) {
+            library.save(new ContentItem(item.id(),"QUESTION",item.title(),id,item.language(),
+                "PUBLIC",true,item.data(),item.version(),true),user);
+        }
+        library.save(new ContentItem(id,"BANK",bank.title(),bank.parentId(),bank.language(),
+            "PUBLIC",true,bank.data(),bank.version(),true),user);
+        return topic(actor,id);
+    }
+
     @PutMapping("/{id}/access")
     void access(Principal actor,@PathVariable long id,@Valid @RequestBody Access input) {
         checked(id,actor.getName(),"BANK",true);
