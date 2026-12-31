@@ -84,6 +84,13 @@ public class Arena {
         db.queryForObject("select id from gaweb.accounts where id=? for update", Long.class,player);
         check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now()",Integer.class,player)<20);
         Mode mode=rules.mode();
+        if(mode==Mode.DAILY) {
+            var today=db.queryForList("""
+                select code from gaweb.games where host=? and mode='DAILY' and not cancelled
+                  and starts>=current_date and expires>now() order by starts limit 1
+                """,UUID.class,player);
+            if(!today.isEmpty()) return today.getFirst();
+        }
         if (mode==Mode.DAILY) rules=new Rules(mode,30,List.of());
         if (rules.sourceId()!=null) {
             check(mode!=Mode.RANKED && mode!=Mode.DAILY && rules.questions().isEmpty());
@@ -134,6 +141,12 @@ public class Arena {
                 select id from gaweb.discoverable where kind='QUESTION' and visibility='PUBLIC' and published and approved
                 order by md5(id::text || current_date::text) limit 10
                 """,Long.class) : rules.questions();
+            if (mode!=Mode.DAILY && rules.sourceId()==null && questions.isEmpty()) {
+                questions=db.queryForList("""
+                    select id from gaweb.discoverable where kind='QUESTION' and approved
+                    order by id limit 10
+                    """,Long.class);
+            }
             for(long id:questions) {
                 var rows=db.query("""
                     select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
@@ -152,6 +165,9 @@ public class Arena {
             values(?,?,?,?::jsonb,?,?::jsonb,?)
             """,code,player,mode.name(),mapper.writeValueAsString(rounds),mode==Mode.RANKED?20:rules.seconds(),
             mapper.writeValueAsString(rules),accuracy);
+        if(mode==Mode.ROOM) {
+            db.update("update gaweb.games set invite=? where code=?",code.toString().substring(24).toUpperCase(Locale.ROOT),code);
+        }
         enroll(code,player);
         if(mode==Mode.ADVENTURE) {
             var cleared=db.queryForObject("""
@@ -160,6 +176,9 @@ public class Arena {
             if(cleared<rounds.size()) {
                 db.update("update gaweb.players set turn=? where game=? and player=?",cleared,code,player);
             }
+        }
+        if(mode==Mode.DAILY) {
+            db.update("update gaweb.games set expires=current_date+interval '1 day' where code=?",code);
         }
         if(mode==Mode.ASYNC) {
             db.update("update gaweb.games set expires=now()+interval '7 days' where code=?",code);
@@ -183,7 +202,7 @@ public class Arena {
 
     private Map<String,Object> lock(UUID code) {
         var result=db.queryForList("""
-            select host,mode,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
+            select host,mode,invite,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
                 bracket::text as tree from gaweb.games
             where code=? and expires>now() and not cancelled for update
             """,code);
@@ -211,6 +230,20 @@ public class Arena {
             and (select count(*) from gaweb.spectators where game=?)<50
             """,Boolean.class,code,viewer,viewer,code));
         db.update("insert into gaweb.spectators values(?,?) on conflict do nothing",code,viewer);
+    }
+
+    @PostMapping("/invite/{invite:[A-Fa-f0-9]+}/{action:join|watch}")
+    public UUID byInvite(@PathVariable String invite,@PathVariable String action,Principal user) {
+        check(invite.length()==12);
+        eligible(Long.parseLong(user.getName()));
+        var rooms=db.queryForList("""
+            select code from gaweb.games where invite=? and mode='ROOM' and not cancelled and expires>now()
+            """,UUID.class,invite.toUpperCase(Locale.ROOT));
+        check(rooms.size()==1);
+        UUID code=rooms.getFirst();
+        if(action.equals("watch")) watch(code,user);
+        else lobby(code,"join",user);
+        return code;
     }
 
     @PostMapping("/{code}/{action:join|ready|start|cancel}")
@@ -333,6 +366,16 @@ public class Arena {
             for(var person:people) totals[((Number)person.get("side")).intValue()]+=(int)person.get("score");
             result.put("teams",totals);
         }
+        if(mode==Mode.ROYALE && game.get("starts")!=null) {
+            var alive=people.stream().filter(person->!(boolean)person.get("finished")).toList();
+            if(alive.size()==1 && people.size()>1) {
+                var survivor=alive.getFirst();
+                db.update("update gaweb.players set finished=true where game=? and player=?",code,survivor.get("player"));
+                survivor.put("finished",true);
+            }
+            result.put("alive",alive.size());
+        }
+        if(!spectator && mode==Mode.ROOM) result.put("invite",game.get("invite"));
         result.put("host",game.get("host").equals(player));
         result.put("mode",game.get("mode"));
         if(game.get("starts")==null) return result;
@@ -365,6 +408,17 @@ public class Arena {
         result.put("total",deck.length);
         result.put("countdown",Math.max(0,-elapsed));
         if(mode!=Mode.CARDS) result.put("remaining",Math.max(0,remaining));
+        if(mode==Mode.EXAM && (boolean)me.get("finished")) {
+            var review=db.queryForList("""
+                select turn,correct from gaweb.moves where game=? and player=? order by turn
+                """,code,player);
+            for(var row:review) {
+                var question=deck[(int)row.get("turn")];
+                row.put("title",question.title());
+                row.put("solutions",question.answers().stream().sorted().map(question.options()::get).toList());
+            }
+            result.put("review",review);
+        }
         if(mode==Mode.BOT) {
             result.put("accuracy",game.get("difficulty"));
             result.put("bot",db.queryForObject(

@@ -25,6 +25,41 @@ class ArenaTest {
     }
 
     @Test
+    void roomCodeResolvesOnlyThroughNormalAdmission() {
+        var host=player();
+        var visitor=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.ROOM,30,List.of(4L)),host);
+        var invite=(String)arena.view(code,host).get("invite");
+        assertEquals(12,invite.length());
+        assertEquals(code,arena.byInvite(invite.toLowerCase(Locale.ROOT),"join",visitor));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.players where game=?",Integer.class,code));
+        arena.lobby(code,"cancel",host);
+        assertThrows(ResponseStatusException.class,()->arena.byInvite(invite,"join",player()));
+    }
+
+    @Test
+    void examReleasesReviewOnlyAfterCompletion() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.EXAM,60,List.of(4L,5L)),user);
+        beginRound(code);
+        assertFalse(arena.view(code,user).containsKey("review"));
+        assertFalse(arena.answer(code,user,new Arena.Answer(0,Set.of(1))).containsKey("correct"));
+        assertFalse(arena.view(code,user).containsKey("review"));
+        arena.answer(code,user,new Arena.Answer(1,Set.of(1)));
+        var summary=arena.view(code,user);
+        assertEquals(2,((List<?>)summary.get("review")).size());
+        assertEquals(100,summary.get("myScore"));
+    }
+
+    @Test
+    void dailyReusesOneServerTimedAttempt() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.DAILY,5,List.of()),user);
+        assertEquals(code,arena.create(new Arena.Rules(Arena.Mode.DAILY,95,List.of()),user));
+        assertEquals(30,db.queryForObject("select seconds from gaweb.games where code=?",Integer.class,code));
+    }
+
+    @Test
     void cardsStayOpenAndRevealTheBackUntilAssessment() {
         var user=player();
         var code=arena.create(new Arena.Rules(Arena.Mode.CARDS,5,List.of(4L)),user);
