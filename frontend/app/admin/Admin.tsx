@@ -30,7 +30,7 @@ export default function Admin({en}:{en:boolean}){
     ROLE:t('Assign role','غيّر الصلاحية'),SUSPEND:t('Suspend','وقّف الحساب'),RESTORE:t('Restore','رجّع الحساب'),
     APPROVE:t('Approve','وافق'),HIDE:t('Unpublish','اسحب النشر'),RESOLVE:t('Resolve','اقفل البلاغ'),
     CANCEL:t('Cancel match','الغي الماتش'),LIMIT:t('Update daily limit','عدّل الحد اليومي'),
-    INCLUDE:t('Add to competition','ضيف للمسابقة'),REMOVE:t('Remove from competition','شيل من المسابقة')
+    RANKED:t('Add private question','ضيف سؤال سرّي'),REMOVE:t('Remove from competition','شيل من المسابقة')
   }
   function load(index:number){
     run(async()=>{
@@ -142,8 +142,8 @@ export default function Admin({en}:{en:boolean}){
           <strong>#{q.id} {q.title}</strong><p dir="auto">{q.choices}</p>
           <p>{t('Correct options (from 0)','أرقام الإجابات الصح (من صفر)')} {q.correct}</p>
           <div className="actions">
-            {data.admin && <button disabled={busy} className="control" onClick={()=>apply(q.approved?'INCLUDE':'APPROVE',q.id,q.version)}>
-              {q.approved?actions.INCLUDE:actions.APPROVE}
+            {data.admin && !q.approved && <button disabled={busy} className="control" onClick={()=>apply('APPROVE',q.id,q.version)}>
+              {actions.APPROVE}
             </button>}
             <button className="control" disabled={busy} onClick={()=>apply('HIDE',q.id,q.version)}>{actions.HIDE}</button>
           </div>
@@ -178,6 +178,31 @@ export default function Admin({en}:{en:boolean}){
           </section>)}
         </details>
         <details><summary>{t('Competition questions','أسئلة المسابقات')}</summary>
+          <p>{t('Use new, confidential questions only. These questions may appear in ranked matches.','حط أسئلة جديدة وسرّية بس. الأسئلة دي ممكن تظهر في ماتشات التصنيف.')}</p>
+          <form onSubmit={event=>{
+            event.preventDefault()
+            const form=event.currentTarget
+            const data=new FormData(form)
+            const options=data.getAll('option').map(value=>String(value).trim())
+            const answers=data.getAll('correct').map(Number)
+            if(!answers.length){
+              window.alert(t('Select at least one correct option.','اختار إجابة صح واحدة على الأقل.'))
+              return
+            }
+            run(async()=>{
+              await request('/api/admin/ranked','POST',{title:data.get('title'),subject:data.get('subject'),options,answers})
+              form.reset()
+              setData(await request<Dashboard>('/api/admin?page='+page))
+            })
+          }}>
+            <label>{t('Private question','سؤال سرّي')}<textarea dir="auto" name="title" required maxLength={500}/></label>
+            <label>{t('Subject code in uppercase English letters','رمز المادة بحروف إنجليزي كبيرة')}<input name="subject" dir="ltr" required pattern="[A-Z]{1,40}"/></label>
+            {[0,1,2,3].map(i=><div key={i} className="actions">
+              <label>{t('Option','اختيار')} {i+1}<input name="option" dir="auto" required maxLength={200}/></label>
+              <label><input type="checkbox" name="correct" value={i}/>{t('Correct','صح')}</label>
+            </div>)}
+            <button className="control" type="submit" disabled={busy}>{t('Add private question','ضيف سؤال سرّي')}</button>
+          </form>
           {!data.pool.length && empty}
           {data.pool.map(item=><section key={item.id}>
             <p>{item.title}</p>

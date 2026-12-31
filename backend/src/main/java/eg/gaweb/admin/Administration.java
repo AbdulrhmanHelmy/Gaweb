@@ -18,7 +18,7 @@ public class Administration {
 
     Administration(JdbcTemplate db) { this.db = db; }
 
-    enum Operation { SUSPEND, RESTORE, ROLE, APPROVE, HIDE, RESOLVE, CANCEL, LIMIT, INCLUDE, REMOVE }
+    enum Operation { SUSPEND, RESTORE, ROLE, APPROVE, HIDE, RESOLVE, CANCEL, LIMIT, REMOVE }
     record Change(@NotNull Operation operation, @Min(0) long id, @Min(0) int version,
                   @Size(max=20) String role, UUID code) {}
 
@@ -28,6 +28,26 @@ public class Administration {
         if ("ADMIN".equals(role)) return true;
         if (!"MODERATOR".equals(role)) throw new ResponseStatusException(FORBIDDEN);
         return false;
+    }
+
+    record PrivateQuestion(@NotBlank @Size(max=500) String title,
+        @NotNull @Size(min=2,max=10) List<@NotBlank @Size(max=200) String> options,
+        @NotEmpty @Size(max=10) List<@NotNull @Min(0) Integer> answers,
+        @NotNull @Pattern(regexp="[A-Z]{1,40}") String subject) {}
+
+    @PostMapping("/ranked")
+    @Transactional
+    public void addRanked(@Valid @RequestBody PrivateQuestion question, Principal actor) {
+        long admin=requireAdmin(actor);
+        if(new HashSet<>(question.options).size()!=question.options.size()
+            || new HashSet<>(question.answers).size()!=question.answers.size()
+            || Collections.max(question.answers)>=question.options.size()) throw new ResponseStatusException(BAD_REQUEST);
+        String payload=new tools.jackson.databind.ObjectMapper().writeValueAsString(question);
+        Integer id=db.queryForObject("""
+            insert into gaweb.competition_pool(payload,subject)
+            values(?::jsonb,?) returning id
+            """,Integer.class,payload,question.subject);
+        db.update("insert into gaweb.audit_log(actor,operation,target) values (?,'RANKED',?)",admin,id.toString());
     }
 
     enum Category { SEASON, ACHIEVEMENT }
@@ -167,15 +187,9 @@ public class Administration {
                 """,id,request.version,actor.getName());
             case CANCEL -> db.update("update gaweb.games set cancelled=true where code=? and not cancelled and expires>now()",request.code);
             case LIMIT -> db.update("update gaweb.ai_policy set daily=? where ? between 0 and 100",id,id);
-            case INCLUDE -> db.update("""
-                insert into gaweb.competition_pool(payload)
-                select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers')
-                from gaweb.content where id=? and approved and version=? and published and visibility='PUBLIC'
-                and kind='QUESTION' and not exists(select from gaweb.competition_pool where payload->>'title'=title)
-                """,id,request.version);
             case REMOVE -> {
                 db.execute("lock table gaweb.competition_pool in share row exclusive mode");
-                yield db.update("delete from gaweb.competition_pool where id=? and (select count(*) from gaweb.competition_pool)>1",id);
+                yield db.update("delete from gaweb.competition_pool where id=?",id);
             }
         };
         if (changed!=1) throw new ResponseStatusException(CONFLICT);

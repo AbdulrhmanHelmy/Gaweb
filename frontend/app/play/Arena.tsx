@@ -1,10 +1,11 @@
 'use client'
+import QuestionMedia from '../QuestionMedia'
 import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
 type Player={player:number,ready:boolean,score:number,turn:number,finished:boolean}
-type Room={teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+type Room={spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 type Match={code:string,mode:string,score:number,finished:boolean}
@@ -18,6 +19,7 @@ export default function Arena({en}:{en:boolean}){
     DAILY:t('Daily challenge','تحدي النهارده'),TOURNAMENT:t('Tournament','بطولة'),ADVENTURE:t('Adventure','مغامرة'),
     CARDS:t('Flashcards','كروت مراجعة'),EXAM:t('Exam','امتحان'),ASYNC:t('Async challenge','تحدي في وقتك')
   }
+  const [offline,setOffline]=useState(false)
   const [code,setCode]=useState('')
   const [room,setRoom]=useState<Room>()
   const [matches,setMatches]=useState<Match[]>([])
@@ -32,8 +34,10 @@ export default function Arena({en}:{en:boolean}){
   const allDone=room?.finished && room.players.every(player=>player.finished)
   useEffect(()=>{
     const link=new URLSearchParams(location.search).get('room')
-    if(link) setInvite(link)
-    if(!code) run(async()=>setMatches(await request<Match[]>(api+'/history')),'')
+    if(link){sessionStorage.removeItem('activeRoom');setInvite(link)}
+    const saved=sessionStorage.getItem('activeRoom')
+    if(!code && saved && !link) setCode(saved)
+    else if(!code) run(async()=>setMatches(await request<Match[]>(api+'/history')),'')
     return ()=>{audio.current?.close();audio.current=null}
   },[code])
   function update(next:Room){
@@ -62,20 +66,37 @@ export default function Arena({en}:{en:boolean}){
       pending=true
       try{
         const state=await request<Room>(path)
-        if(live) update(state)
-      } catch {
-        if(live) setFeedback(t('Room unavailable. Retrying…','مش قادرين نوصل للأوضة. بنحاول تاني…'))
+        if(live){setOffline(false);update(state)}
+      } catch(error) {
+        if(!live) return
+        if(error instanceof Error && ['401','403','404','410'].includes(error.message)){
+          enter('')
+          setFeedback(t('Room closed or access denied.','الأوضة اتقفلت أو مش مسموحلك تدخل.'))
+          return
+        }
+        setOffline(true)
       } finally {pending=false}
     }
-    const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/live/'+code)
-    socket.onmessage=poll
+    let socket:WebSocket
+    let retry:number
+    function connect(){
+      socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/live/'+code)
+      socket.onmessage=poll
+      socket.onclose=()=>{if(live) retry=window.setTimeout(connect,3000)}
+    }
+    connect()
+    window.addEventListener('online',poll)
     const timer=setInterval(poll,2000)
     poll()
-    return ()=>{live=false;clearInterval(timer);socket.close()}
+    return ()=>{live=false;clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',poll);socket.close()}
   },[code,busy,allDone,sound])
   function enter(id:string){
     setRoom(undefined)
     setFeedback('')
+    setOffline(false)
+    if(id) sessionStorage.setItem('activeRoom',id)
+    else sessionStorage.removeItem('activeRoom')
+    history.replaceState(null,'','/play')
     setCode(id)
   }
   function action(name:string){
@@ -88,16 +109,17 @@ export default function Arena({en}:{en:boolean}){
   const points=t('points','نقطة')
   return <Workspace en={en} title={t('Play arena','ساحة اللعب')}>
     <output>{status}</output>
+    <output aria-live="polite">{offline?t('Room unavailable. Retrying…','مش قادرين نوصل للأوضة. بنحاول تاني…'):feedback}</output>
     <label><input type="checkbox" checked={sound} onChange={e=>{
       if(e.target.checked) audio.current??=new AudioContext()
       setSound(e.target.checked)
     }}/>{t('Sound effects','مؤثرات صوتية')}</label>
     {code ? <>
       <div className="actions">
-        <button className="control" onClick={()=>enter('')}>{t('Back to games','ارجع للألعاب')}</button>
-        {room?.host && !room.finished && <button className="control" disabled={busy} onClick={()=>action('cancel')}>{t('Cancel game','إلغاء اللعبة')}</button>}
+        <button className="control" disabled={busy} onClick={()=>enter('')}>{t('Back to games','ارجع للألعاب')}</button>
+        {!room?.spectator && room?.host && !room.finished && <button className="control" disabled={busy} onClick={()=>action('cancel')}>{t('Cancel game','إلغاء اللعبة')}</button>}
       </div>
-      <output aria-live="polite">{feedback}</output>
+
       {room && <>
         <h2>{modes[room.mode]}</h2>
         {room.accuracy!==undefined && <p>{t('Simulated accuracy','دقة الخصم الافتراضي')} {room.accuracy}%</p>}
@@ -116,12 +138,17 @@ export default function Arena({en}:{en:boolean}){
           </div>)}
           {room.waiting && <p>{t('Waiting for this round to end','مستنيين الدور يخلص')}</p>}
         </section>}
-        {room.finished && !['RANKED','DAILY'].includes(room.mode) && <button className="control" disabled={busy}
+        {!room.spectator && room.finished && !['RANKED','DAILY'].includes(room.mode) && <button className="control" disabled={busy}
           onClick={()=>run(async()=>enter(await request<string>(path+'/rematch','POST')),'')}>
           {room.mode==='ADVENTURE' && room.cleared!==room.total?t('Retry from checkpoint','كمّل من آخر مرحلة'):t('Rematch','العب تاني')}
         </button>}
         {room.mode==='ASYNC' && room.host && <button className="control" onClick={()=>run(async()=>navigator.clipboard.writeText(share))}>{t('Copy invite link','انسخ لينك الدعوة')}</button>}
-        {room.turn===undefined ? <section>
+        {room.spectator ? <section>
+          <h3>{t('Watching live','بتتفرّج مباشر')}</h3>
+          {room.finished?t('Results','النتيجة'):room.turn===undefined?t('Waiting for players','مستنيين اللاعيبة'):
+            room.countdown>0?t('Starting in','هنبدأ كمان')+' '+room.countdown:
+            <bdi>{Math.min(room.turn+1,room.total)} / {room.total} · {room.remaining} {t('seconds','ثانية')}</bdi>}
+        </section>:room.turn===undefined ? <section>
           <label>{t('Room code','كود الأوضة')}<input readOnly value={code} dir="ltr"/></label>
           <div className="actions mt-4">
             {room.mode!=='RANKED' && <button className="control" onClick={()=>run(async()=>navigator.clipboard.writeText(share))}>{t('Copy invite link','انسخ لينك الدعوة')}</button>}
@@ -134,6 +161,7 @@ export default function Arena({en}:{en:boolean}){
             <strong className="text-amber-300">{room.remaining} {t('seconds','ثانية')}</strong>
           </div>
           <h2 dir="auto">{room.title}</h2>
+          <QuestionMedia data={room} en={en}/>
           {room.back && <details><summary>{t('Flip card','اقلب الكارت')}</summary>{room.back.map(i=>room.options![i]).join(' · ')}</details>}
           <form onSubmit={e=>{
             e.preventDefault()
@@ -158,8 +186,8 @@ export default function Arena({en}:{en:boolean}){
         <form onSubmit={e=>{
           e.preventDefault()
           const data=new FormData(e.currentTarget)
-          const questions=String(data.get('questions')).split(',').map(Number)
-          const seconds=Number(data.get('seconds'))
+          const questions=data.has('questions')?String(data.get('questions')).split(',').map(Number):[]
+          const seconds=Number(data.get('seconds')??20)
           run(async()=>enter(await request<string>(api,'POST',{mode,questions,seconds,difficulty:data.get('difficulty')})),'')
         }}>
           <label>{t('Game mode','طريقة اللعب')}<select value={mode} onChange={e=>setMode(e.target.value)}>
@@ -172,18 +200,23 @@ export default function Arena({en}:{en:boolean}){
           </select></label>}
           {mode==='ADVENTURE' && <p>{t('Clear each level to save your progress. Use the same question sequence to resume.','كل مرحلة بتعدّيها بتتحفظ. اختار نفس الأسئلة بنفس الترتيب عشان تكمّل.')}</p>}
           {mode==='TOURNAMENT' && <p>{t('Add one question per knockout round. Four players need two questions, eight need three.','ضيف سؤال لكل دور. أربع لاعيبة محتاجين سؤالين، وتمانية محتاجين تلاتة.')}</p>}
-          <label hidden={mode==='RANKED'}>{t('Time in seconds','الوقت بالثواني')}<input name="seconds" type="number" defaultValue={20} min={5} max={120} required/></label>
-          <label hidden={['RANKED','DAILY'].includes(mode)}>{t('Approved public question IDs separated by commas','أرقام الأسئلة العامة المعتمدة وبينها فاصلة إنجليزي')}<input dir="ltr" name="questions" defaultValue="4,5,6" required pattern="[0-9]+(,[0-9]+)*"/></label>
+          {mode!=='RANKED' && <label>{t('Time in seconds','الوقت بالثواني')}<input name="seconds" type="number" defaultValue={20} min={5} max={120} required/></label>}
+          {!['RANKED','DAILY'].includes(mode) && <label>{t('Approved public question IDs separated by commas','أرقام الأسئلة العامة المعتمدة وبينها فاصلة إنجليزي')}<input dir="ltr" name="questions" defaultValue="4,5,6" required pattern="[0-9]+(,[0-9]+)*"/></label>}
           <button type="submit" disabled={busy} className="control">{mode==='RANKED'?t('Find opponent','دوّر على منافس'):t('Play','العب')}</button>
         </form>
       </section>
       <section>
         <form onSubmit={e=>{
           e.preventDefault()
-          run(async()=>{await request(api+'/'+encodeURIComponent(invite)+'/join','POST');enter(invite)},'')
+          const watch=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('name')==='watch'
+          run(async()=>{
+            await request(api+'/'+encodeURIComponent(invite)+(watch?'/watch':'/join'),'POST')
+            enter(invite)
+          },'')
         }}>
           <label>{t('Room code','كود الأوضة')}<input required value={invite} pattern="[0-9a-fA-F\-]{36}" dir="ltr" onChange={e=>setInvite(e.target.value.trim())}/></label>
           <button type="submit" className="control" disabled={busy}>{t('Join room','ادخل الأوضة')}</button>
+          <button type="submit" name="watch" className="control" disabled={busy}>{t('Watch scores as a spectator','اتفرّج على النقط كمشاهد')}</button>
         </form>
       </section>
       <h2>{t('Match history','ماتشاتك')}</h2>

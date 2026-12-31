@@ -45,6 +45,28 @@ class LiveRoomTest {
             UUID code=arena.create(new Arena.Rules(Arena.Mode.ROOM,20,List.of(4L)),host);
             var event=new LinkedBlockingQueue<String>();
             var room=URI.create("ws://127.0.0.1:"+port+"/api/live/"+code);
+            var stranger=db.queryForObject("""
+                insert into gaweb.accounts(email,name,password_hash,minor,verified)
+                values(?,'Stranger','disabled',false,true) returning id
+                """,Long.class,UUID.randomUUID()+"@example.invalid");
+            try {
+                var other=arena.create(new Arena.Rules(Arena.Mode.ROOM,20,List.of(4L)),stranger::toString);
+                var closed=new CompletableFuture<Integer>();
+                var foreign=URI.create("ws://127.0.0.1:"+port+"/api/live/"+other);
+                var denied=client.newWebSocketBuilder().header("Origin","http://localhost:3000")
+                    .buildAsync(foreign,new WebSocket.Listener(){
+                        public CompletionStage<?> onClose(WebSocket ws,int status,String reason) {
+                            closed.complete(status);
+                            return null;
+                        }
+                    }).get(5,TimeUnit.SECONDS);
+                assertEquals(1008,closed.get(5,TimeUnit.SECONDS));
+                denied.abort();
+                arena.watch(other,host);
+                assertEquals(true,arena.view(other,host).get("spectator"));
+            } finally {
+                db.update("delete from gaweb.accounts where id=?",stranger);
+            }
             var socket=client.newWebSocketBuilder().header("Origin","http://localhost:3000")
                 .buildAsync(room,new WebSocket.Listener(){
                     public CompletionStage<?> onText(WebSocket ws,CharSequence data,boolean last) {

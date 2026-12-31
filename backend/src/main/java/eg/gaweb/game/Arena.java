@@ -33,13 +33,13 @@ public class Arena {
         Difficulty(int accuracy) { this.accuracy=accuracy; }
     }
     record Rules(@NotNull Mode mode, @Min(5) @Max(120) int seconds,
-                 @NotEmpty @Size(max=30) List<@Positive @NotNull Long> questions, Difficulty difficulty) {
+                 @NotNull @Size(max=30) List<@Positive @NotNull Long> questions, Difficulty difficulty) {
         Rules(Mode mode,int seconds,List<Long> questions) {
             this(mode,seconds,questions,Difficulty.MEDIUM);
         }
     }
     record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices) {}
-    record Round(String title, List<String> options, Set<Integer> answers) {}
+    record Round(String title, List<String> options, Set<Integer> answers, String math, String image, String subject) {}
 
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
@@ -54,6 +54,24 @@ public class Arena {
         if (!allowed) throw new ResponseStatusException(CONFLICT);
     }
 
+    private static final Random random=new java.security.SecureRandom();
+
+    private Round arithmetic() {
+        int a=random.nextInt(12,100), b=random.nextInt(12,100), c=random.nextInt(10,100);
+        int value=a*b+c;
+        var options=new ArrayList<>(List.of(value,value+a,value-b,value+c+100));
+        Collections.shuffle(options,random);
+        return new Round(a+" × "+b+" + "+c,options.stream().map(String::valueOf).toList(),
+            Set.of(options.indexOf(value)),null,null,"MATH");
+    }
+
+    private void eligible(long player) {
+        check(db.queryForObject("""
+            select exists(select from gaweb.accounts where id=? and verified and not suspended
+                and (not minor or (multiplayer_allowed and guardian_id is not null)))
+            """,Boolean.class,player));
+    }
+
     @PostMapping
     public UUID create(@Valid @RequestBody Rules rules, Principal user) {
         long player=Long.parseLong(user.getName());
@@ -61,10 +79,18 @@ public class Arena {
         db.queryForObject("select id from gaweb.accounts where id=? for update", Long.class,player);
         check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now()",Integer.class,player)<20);
         Mode mode=rules.mode();
+        if(mode.lobby() || mode==Mode.ASYNC) eligible(player);
         if (mode==Mode.RANKED) {
             db.execute("select pg_advisory_xact_lock(38157)");
+            check(!db.queryForObject("""
+                select exists(select from gaweb.players join gaweb.games on game=code
+                    where player=? and mode='RANKED' and expires>now() and not cancelled
+                    and exists(select from gaweb.players p where p.game=code and not finished))
+                """,Boolean.class,player));
             var waiting=db.queryForList("""
-                select code from gaweb.games g where mode='RANKED' and starts is null and host<>?
+                select code from gaweb.games g where exists(select from gaweb.accounts a where a.id=g.host
+                    and a.verified and not a.suspended and (not a.minor or (a.multiplayer_allowed and a.guardian_id is not null)))
+                and mode='RANKED' and starts is null and host<>?
                 and (select count(*) from gaweb.players where game=g.code)=1
                 and not exists(select 1 from gaweb.connections where blocked and
                     ((person=g.host and target=?) or (target=g.host and person=?)))
@@ -72,21 +98,35 @@ public class Arena {
                 """,UUID.class,player,player,player);
             if (!waiting.isEmpty()) {
                 UUID code=waiting.getFirst();
+                eligible((long)lock(code).get("host"));
                 enroll(code,player);
                 socket.changed(code);
                 return code;
             }
         }
         List<Round> rounds=new ArrayList<>();
-        if(mode==Mode.RANKED || mode==Mode.DAILY) {
+        if(mode==Mode.RANKED) {
             rounds.addAll(db.query("""
-                select payload::text from gaweb.competition_pool
-                order by md5(id::text || current_date::text) limit 10
+                select payload::text from gaweb.competition_pool order by random() limit 10
                 """,(rs,n)->mapper.readValue(rs.getString(1),Round.class)));
+            for(int attempt=0;rounds.size()<10 && attempt<100;attempt++) {
+                var generated=arithmetic();
+                if(db.update("""
+                    insert into gaweb.prompt_domains values(lower(trim(?)),true)
+                    on conflict do nothing
+                    """,generated.title())==1) rounds.add(generated);
+            }
+            check(rounds.size()==10);
+            Collections.shuffle(rounds,random);
         } else {
-            for(long id:rules.questions()) {
+            List<Long> questions=mode==Mode.DAILY ? db.queryForList("""
+                select id from gaweb.content where kind='QUESTION' and visibility='PUBLIC' and published and approved
+                order by md5(id::text || current_date::text) limit 10
+                """,Long.class) : rules.questions();
+            for(long id:questions) {
                 var rows=db.query("""
-                    select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers')::text
+                    select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
+                        'math',data->'math','image',data->'image')::text
                     from gaweb.content where id=? and kind='QUESTION' and visibility='PUBLIC' and published and approved
                     """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),id);
                 check(rows.size()==1);
@@ -135,6 +175,28 @@ public class Arena {
         return result.getFirst();
     }
 
+    private boolean unblocked(UUID code,long player) {
+        return db.queryForObject("""
+            select not exists(select 1 from gaweb.connections join gaweb.players on game=?
+            where blocked and ((person=player and target=?) or (target=player and person=?)))
+            """,Boolean.class,code,player,player);
+    }
+
+    @PostMapping("/{code}/watch")
+    public void watch(@PathVariable UUID code,Principal user) {
+        long viewer=Long.parseLong(user.getName());
+        var game=lock(code);
+        eligible(viewer);
+        check(Set.of("FRIENDLY","ROOM","TEAM","ROYALE","TOURNAMENT").contains(game.get("mode")));
+        check(unblocked(code,viewer) && db.queryForObject("""
+            select not exists(select from gaweb.players p join gaweb.accounts a on p.player=a.id
+                where p.game=? and (p.player=? or a.minor))
+            and exists(select from gaweb.accounts where id=? and not minor)
+            and (select count(*) from gaweb.spectators where game=?)<50
+            """,Boolean.class,code,viewer,viewer,code));
+        db.update("insert into gaweb.spectators values(?,?) on conflict do nothing",code,viewer);
+    }
+
     @PostMapping("/{code}/{action:join|ready|start|cancel}")
     public void lobby(@PathVariable UUID code,@PathVariable String action,Principal user) {
         long player=Long.parseLong(user.getName());
@@ -148,14 +210,13 @@ public class Arena {
             return;
         }
         check((mode.lobby() && game.get("starts")==null) || (mode==Mode.ASYNC && action.equals("join")));
+        eligible(player);
         var players=db.queryForList("select player from gaweb.players where game=?",Long.class,code);
         switch(action) {
             case "join" -> {
-                check(db.queryForObject("""
-                    select not exists(select 1 from gaweb.connections join gaweb.players on game=?
-                    where blocked and ((person=player and target=?) or (target=player and person=?)))
-                    """, Boolean.class,code,player,player));
-                check(mode!=Mode.RANKED && players.size()<(mode==Mode.FRIENDLY?2:32));
+                check(unblocked(code,player) && !db.queryForObject(
+                    "select exists(select from gaweb.spectators where game=? and viewer=?)",Boolean.class,code,player));
+                check(!players.contains(player) && mode!=Mode.RANKED && players.size()<(mode==Mode.FRIENDLY?2:32));
                 enroll(code,player);
             }
             case "ready" -> {
@@ -165,6 +226,10 @@ public class Arena {
             case "start" -> {
                 check(host && players.size()>=2 && db.queryForObject(
                     "select bool_and(ready) from gaweb.players where game=?",Boolean.class,code));
+                for(long member:players) {
+                    eligible(member);
+                    check(unblocked(code,member));
+                }
                 if(mode==Mode.TOURNAMENT) {
                     check((1 << Math.min(5,mapper.readValue((String)game.get("deck"),Round[].class).length))>=players.size());
                     Collections.shuffle(players);
@@ -205,8 +270,16 @@ public class Arena {
 
     private Map<String,Object> state(UUID code,long player,Answer answer) {
         var game=lock(code);
-        check(db.queryForObject("select exists(select from gaweb.players where game=? and player=?)",Boolean.class,code,player));
-        if (game.get("starts")!=null && !Set.of("ASYNC","TOURNAMENT","ADVENTURE").contains(game.get("mode"))) {
+        Mode mode=Mode.valueOf((String)game.get("mode"));
+        if(mode.lobby() || mode==Mode.ASYNC) eligible(player);
+        boolean spectator=!db.queryForObject("select exists(select from gaweb.players where game=? and player=?)",Boolean.class,code,player);
+        if(spectator) {
+            if(answer!=null || !unblocked(code,player) || !db.queryForObject("""
+                select exists(select from gaweb.spectators where game=? and viewer=?)
+                and not exists(select from gaweb.players join gaweb.accounts on player=id where game=? and minor)
+                """,Boolean.class,code,player,code)) throw new ResponseStatusException(FORBIDDEN);
+        }
+        if (!spectator && game.get("starts")!=null && !Set.of("ASYNC","TOURNAMENT","ADVENTURE").contains(game.get("mode"))) {
             db.update("""
                 update gaweb.players p set finished=true from gaweb.games g
                 where p.game=g.code and g.code=? and not p.finished and p.player<>?
@@ -217,9 +290,14 @@ public class Arena {
         var people=db.queryForList("""
             select player,ready,score,turn,finished from gaweb.players where game=? order by player
             """,code);
-        var me=people.stream().filter(row->row.get("player").equals(player)).findFirst()
+        var me=spectator?null:people.stream().filter(row->row.get("player").equals(player)).findFirst()
             .orElseThrow(()->new ResponseStatusException(FORBIDDEN));
         var result=new HashMap<String,Object>();
+        result.put("spectator",spectator);
+        // An opponent's live score would reveal the correctness of a single submission.
+        if(mode==Mode.RANKED && people.stream().anyMatch(row->!(boolean)row.get("finished"))) {
+            people.stream().filter(row->!row.get("player").equals(player)).forEach(row->row.put("score",0));
+        }
         result.put("players",people);
         if ("TEAM".equals(game.get("mode"))) {
             int[] totals=new int[2];
@@ -229,8 +307,7 @@ public class Arena {
         result.put("host",game.get("host").equals(player));
         result.put("mode",game.get("mode"));
         if(game.get("starts")==null) return result;
-        Mode mode=Mode.valueOf((String)game.get("mode"));
-        int turn=(int)me.get("turn");
+        int turn=spectator?0:(int)me.get("turn");
         int seconds=(int)game.get("seconds");
         var deck=mapper.readValue((String)game.get("deck"),Round[].class);
         Instant start=((java.sql.Timestamp)game.get("starts")).toInstant();
@@ -238,7 +315,18 @@ public class Arena {
             start=db.queryForObject("select joined from gaweb.players where game=? and player=?",
                 java.sql.Timestamp.class,code,player).toInstant().plusSeconds(3);
         }
-        long elapsed=Instant.now().getEpochSecond()-start.getEpochSecond();
+        Instant now=db.queryForObject("select clock_timestamp()",java.sql.Timestamp.class).toInstant();
+        long elapsed=java.time.Duration.between(start,now).getSeconds();
+        if(spectator) {
+            int current=people.stream().filter(row->!(boolean)row.get("finished"))
+                .mapToInt(row->(int)row.get("turn")).min().orElse(deck.length-1);
+            result.put("turn",current);
+            result.put("total",deck.length);
+            result.put("countdown",Math.max(0,-elapsed));
+            result.put("remaining",Math.max(0,seconds*(current+1)-elapsed));
+            result.put("finished",people.stream().allMatch(row->(boolean)row.get("finished")));
+            return result;
+        }
         if(mode==Mode.TOURNAMENT) {
             return tournament(code,player,answer,game,deck,people,elapsed);
         }
@@ -267,6 +355,8 @@ public class Arena {
         if(answer==null && remaining>0) {
             result.put("title",round.title());
             result.put("options",round.options());
+            if(round.image()!=null) result.put("image",round.image());
+            if(round.math()!=null) result.put("math",round.math());
             if(mode==Mode.CARDS) result.put("back",round.answers());
             return result;
         }
@@ -292,7 +382,7 @@ public class Arena {
             if(!done) startClock(code);
         }
         socket.changed(code);
-        if(mode!=Mode.EXAM) result.put("correct",right);
+        if(mode!=Mode.EXAM && mode!=Mode.RANKED) result.put("correct",right);
         result.put("finished",done);
         return result;
     }

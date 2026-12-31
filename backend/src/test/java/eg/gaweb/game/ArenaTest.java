@@ -41,6 +41,72 @@ class ArenaTest {
         assertThrows(ResponseStatusException.class,()->arena.view(code,player()));
     }
 
+    @Test
+    void spectatorCanResumeButCannotPlayOrReadQuestion() {
+        var host=player();
+        var guest=player();
+        var spectator=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(4L)),host);
+        arena.lobby(code,"join",guest);
+        arena.watch(code,spectator);
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        var summary=arena.view(code,spectator);
+        assertEquals(true,summary.get("spectator"));
+        assertFalse(summary.containsKey("title"));
+        assertFalse(summary.containsKey("options"));
+        assertEquals(arena.view(code,guest).get("title"),arena.view(code,guest).get("title"));
+        arena.answer(code,host,new Arena.Answer(0,Set.of(1)));
+        arena.answer(code,guest,new Arena.Answer(0,Set.of(0)));
+        assertEquals(true,arena.view(code,spectator).get("finished"));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.players where game=?",Integer.class,code));
+        assertThrows(ResponseStatusException.class,()->arena.answer(code,spectator,new Arena.Answer(0,Set.of(1))));
+    }
+
+    @Test
+    void rankedPoolIsUnavailableInPractice() {
+        var user=player();
+        Long question=db.queryForObject("""
+            insert into gaweb.competition_pool(payload,subject)
+            values('{"title":"Hidden prompt","options":["red","blue"],"answers":[0],"subject":"ART"}','ART') returning id
+            """,Long.class);
+        assertEquals(0,db.queryForObject("""
+            select count(*) from gaweb.content where title='Hidden prompt'
+            """,Integer.class));
+        var daily=arena.create(new Arena.Rules(Arena.Mode.DAILY,10,List.of(question)),user);
+        assertFalse(db.queryForObject("select rounds::text from gaweb.games where code=?",String.class,daily).contains("Hidden prompt"));
+        var ranked=arena.create(new Arena.Rules(Arena.Mode.RANKED,10,List.of()),user);
+        assertTrue(db.queryForObject("select rounds::text from gaweb.games where code=?",String.class,ranked).contains("Hidden prompt"));
+        assertThrows(ResponseStatusException.class,()->arena.watch(ranked,player()));
+    }
+
+    @Test
+    void abandonedRankedDuelSettlesOnceAndRemovesExpiredRoom() {
+        var host=player();
+        var guest=player();
+        var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        var code=arena.create(rules,host);
+        assertEquals(code,arena.create(rules,guest));
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        var reply=arena.answer(code,host,new Arena.Answer(0,Set.of(0)));
+        assertFalse(reply.containsKey("correct"));
+        db.update("update gaweb.games set starts=now()-interval '5 minutes' where code=?",code);
+        sockets.cleanup();
+        sockets.cleanup();
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+        assertEquals(0,db.queryForObject("select sum(rating_delta) from gaweb.results where game=?",Integer.class,code));
+        assertEquals(true,arena.view(code,guest).get("finished"));
+        db.update("update gaweb.games set expires=now()-interval '1 minute' where code=?",code);
+        sockets.cleanup();
+        assertEquals(0,db.queryForObject("select count(*) from gaweb.players where game=?",Integer.class,code));
+    }
+
+    @Autowired RoomSocket sockets;
     @Autowired Rewards rewards;
 
     private void beginRound(UUID code) {
