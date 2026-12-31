@@ -59,6 +59,9 @@ jobs:
           DB_PASSWORD: ephemeral
           SPRING_MAIL_HOST: 127.0.0.1
           SPRING_MAIL_PORT: 25299
+          SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false'
+          SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'false'
+          SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'false'
         run: |
           java -Xmx256m -jar backend/target/gaweb-*.jar > "$RUNNER_TEMP/gaweb.log" &
           api=$!
@@ -68,6 +71,21 @@ jobs:
           trap 'kill "$web" "$api"' EXIT
           curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://localhost:8080/actuator/health/readiness
           node tests/live-room.cjs
+      - name: Restore a custom archive into a fresh database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" sh -ec '
+            pg_dump -U gaweb -Fc -f /tmp/check.dump gaweb
+            createdb -U gaweb restore_check
+            pg_restore -U gaweb -d restore_check --single-transaction /tmp/check.dump
+            for database in gaweb restore_check; do
+              psql -v ON_ERROR_STOP=1 -U gaweb -d "$database" -Atc "select version, checksum, success from public.flyway_schema_history order by installed_rank" > "/tmp/$database.history"
+              psql -U gaweb -d "$database" -Atc "select count(*) from gaweb.accounts" >> "/tmp/$database.history"
+              psql -U gaweb -d "$database" -Atc "select count(*) from gaweb.moves" >> "/tmp/$database.history"
+            done
+            cmp /tmp/gaweb.history /tmp/restore_check.history
+          '
       - uses: aquasecurity/trivy-action@master
         with:
           scan-type: fs

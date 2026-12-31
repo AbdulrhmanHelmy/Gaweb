@@ -1,0 +1,57 @@
+import {test,expect} from '@playwright/test'
+
+const code='11111111-1111-1111-1111-111111111111'
+test.beforeEach(async({page})=>{
+  await page.context().addCookies([{name:'locale',value:'en',url:'http://localhost:3000'}])
+  await page.route('**/api/auth/csrf',route=>route.fulfill({json:{token:'test'}}))
+})
+
+test('Watch a room, reload and recover the read-only score view',async({page})=>{
+  await page.route('**/api/games/history',route=>route.fulfill({json:[]}))
+  await page.route('**/api/games/'+code+'/watch',route=>route.fulfill({status:204}))
+  await page.route('**/api/games/'+code,route=>route.fulfill({json:{
+    mode:'FRIENDLY',spectator:true,turn:0,total:3,countdown:0,remaining:14,
+    players:[{player:1,score:100,finished:false}],finished:false,
+    options:['secret'],title:'Confidential',host:true
+  }}))
+  await page.goto('/play?room='+code)
+  await page.getByRole('button',{name:/Watch/}).click()
+  await expect(page.getByText('Watching live')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('100 points')).toBeVisible()
+  await expect(page.getByText('Confidential')).toHaveCount(0)
+  await expect(page.getByRole('button',{name:/Lock answer|Cancel game|Ready|Start match|Rematch/})).toHaveCount(0)
+  await page.getByRole('button',{name:'Back to games'}).click()
+  await page.reload()
+  await expect(page.getByRole('button',{name:/Watch/})).toBeVisible()
+})
+
+test('Ranked request excludes creator IDs and resumes a timed question',async({page})=>{
+  await page.route('**/api/games/history',route=>route.fulfill({json:[]}))
+  await page.route('**/api/games',route=>route.fulfill({json:code}))
+  await page.route('**/api/games/'+code,route=>route.fulfill({json:{
+    mode:'RANKED',players:[{player:1,score:100}],turn:1,total:5,countdown:0,remaining:12,
+    title:'Private prompt',options:['First','Second']
+  }}))
+  await page.goto('/play')
+  await page.locator('select').first().selectOption('RANKED')
+  const sent=page.waitForRequest('**/api/games')
+  await page.getByRole('button',{name:'Find opponent'}).click()
+  expect((await sent).postDataJSON()).toMatchObject({questions:[],mode:'RANKED',seconds:20})
+  await expect(page.getByText('Private prompt')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('12 seconds')).toBeVisible()
+  await expect(page.getByText('2 / 5')).toBeVisible()
+  await expect(page.getByText('100 points')).toBeVisible()
+})
+
+test('Guardian saves separate multiplayer and group permissions',async({page})=>{
+  const child={id:9,name:'Mona',groupsAllowed:false,multiplayerAllowed:false}
+  await page.route('**/api/circles/children',route=>route.fulfill({json:[child]}))
+  await page.route('**/api/circles/children/9',route=>route.fulfill({status:204}))
+  await page.goto('/community#family')
+  await page.getByLabel('Allow multiplayer games').check()
+  const sent=page.waitForRequest('**/api/circles/children/9')
+  await page.getByRole('button',{name:'Save permissions'}).click()
+  expect((await sent).postDataJSON()).toEqual({multiplayerAllowed:true,groupsAllowed:false})
+})

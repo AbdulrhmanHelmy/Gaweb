@@ -63,7 +63,13 @@ net
     })
     if (!token) throw Error('missing email')
     await call('auth/verify', { token })
-    await call('auth/login', { email, password })
+    token = undefined
+    await call('auth/recover', { email })
+    assert.ok(token, 'missing recovery email')
+    const replacement = crypto.randomUUID()
+    await call('auth/reset', { token, password: replacement })
+    await assert.rejects(call('auth/reset', { token, password }))
+    await call('auth/login', { email, password: replacement })
     await call('auth/me')
     return call
   }
@@ -101,7 +107,20 @@ net
       null,
       { timeout: 5000 },
     )
-    await Promise.all([guest(path), host(path)])
+    const before = await host(path)
+    await page.evaluate((code) => {
+      window.live.close()
+      window.refreshed = 0
+      window.live = new WebSocket('ws://' + location.host + '/api/live/' + code)
+      window.live.onmessage = () => window.refreshed++
+    }, code)
+    await page.waitForFunction(() => window.refreshed > 0, null, { timeout: 5000 })
+    const restored = await host(path)
+    assert.deepEqual(restored.players, before.players)
+    assert.equal(restored.turn, before.turn)
+    assert.equal(restored.title, before.title)
+    assert.deepEqual(restored.options, before.options)
+    assert.ok(restored.remaining <= before.remaining)
     await Promise.all([
       guest(path, { turn: 0, choices: [1] }),
       host(path, { turn: 0, choices: [0] }),
