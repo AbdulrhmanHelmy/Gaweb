@@ -1,9 +1,10 @@
 'use client'
+import QuestionMedia from '../QuestionMedia'
 import { useState,useEffect } from 'react'
 import { Workspace,useActivity } from '../workspace'
 import { request } from '../api'
 
-type Question={id:number,title:string,language:string,options:string[],type:string,hint:string}
+type Question={image?:string,math?:string,id:number,title:string,language:string,options:string[],type:string,hint:string}
 type Overview={
   practice:Question[],
   history:{title:string,correct:boolean,at:string,due:string}[],
@@ -51,6 +52,7 @@ export default function Learn({en}:{en:boolean}){
         },'')
       }}>
         <strong>{q.title}</strong>
+        <QuestionMedia data={q} en={en}/>
         {q.options.map((option,i)=><label key={i} className="actions"><input type={q.type==='MULTIPLE'?'checkbox':'radio'} name="answer" value={i}/>{option}</label>)}
         {q.hint && <details><summary>{t('Hint','تلميح')}</summary>{q.hint}</details>}
         <button disabled={busy} className="control" type="submit">{t('Check answer','راجع إجابتي')}</button>

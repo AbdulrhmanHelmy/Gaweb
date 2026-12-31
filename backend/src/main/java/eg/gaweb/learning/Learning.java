@@ -27,7 +27,7 @@ public class Learning {
         this.json = json;
     }
 
-    record Practice(long id,String title,String language,List<?> options,String type,String hint) {}
+    record Practice(long id,String title,String language,List<?> options,String type,String hint,String image,String math) {}
     record History(long questionId,String title,String subject,String topic,boolean correct,Instant at,Instant due) {}
     record Progress(String subject,String topic,long attempts,long correct) {}
     record Overview(List<History> history,List<Progress> progress,List<Practice> practice) {}
@@ -60,7 +60,8 @@ public class Learning {
             """,(row,n)->new Progress(row.getString("subject"),row.getString("topic"),
                 row.getLong("attempts"),row.getLong("hits")),account);
         var practice = db.query("""
-            select c.id,c.title,c.language,c.data->'options' as options,c.data->>'type' as type,c.data->>'hint' as hint
+            select c.id,c.title,c.language,c.data->'options' as options,c.data->>'type' as type,c.data->>'hint' as hint,
+                c.data->>'image' as image,c.data->>'math' as math
             from gaweb.content c
             left join lateral (
                 select due,correct from gaweb.attempts where account_id=? and question_id=c.id
@@ -73,7 +74,8 @@ public class Learning {
             order by due nulls last,c.id limit 20
             """,(row,n)->{
                 return new Practice(row.getLong("id"),row.getString("title"),row.getString("language"),
-                    json.readValue(row.getString("options"),List.class),row.getString("type"),row.getString("hint"));
+                    json.readValue(row.getString("options"),List.class),row.getString("type"),row.getString("hint"),
+                    row.getString("image"),row.getString("math"));
             },account,actor.getName(),account);
         return new Overview(history,progress,practice);
     }

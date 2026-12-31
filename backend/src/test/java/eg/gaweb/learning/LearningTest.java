@@ -22,7 +22,13 @@ class LearningTest {
             values (?,'unused','Practice',false) returning id
             """,Long.class,UUID.randomUUID()+"@example.org");
         Principal learner = ()->String.valueOf(id);
-        assertTrue(learning.overview(learner).practice().stream().anyMatch(q->q.id()==6));
+        db.update("""
+            update gaweb.content set data=data||'{"image":"https://example.org/test.png","math":"2+2"}'::jsonb
+            where id=6
+            """);
+        var item=learning.overview(learner).practice().stream().filter(q->q.id()==6).findFirst().orElseThrow();
+        assertEquals("https://example.org/test.png",item.image());
+        assertEquals("2+2",item.math());
         assertFalse(learning.submit(learner,new Learning.Submission(6,List.of(0))).correct());
         var overview = learning.overview(learner);
         assertTrue(overview.practice().stream().noneMatch(q->q.id()==6));
