@@ -19,6 +19,15 @@ export default function Learn({en}:{en:boolean}){
   const t=(english:string,arabic:string)=>en?english:arabic
   const [overview,setOverview]=useState<Overview>()
   const [jobs,setJobs]=useState<Job[]>([])
+  const [banks,setBanks]=useState<{id:number,title:string,editable:boolean}[]>([])
+  const [bankPage,setBankPage]=useState(0)
+  const [moreBanks,setMoreBanks]=useState(false)
+  async function loadBanks(page:number){
+    const rows=await request<typeof banks>('/api/content?kind=BANK&page='+page)
+    setBanks(previous=>[...(page ? previous : []),...rows.filter(bank=>bank.editable)])
+    setBankPage(page+1)
+    setMoreBanks(rows.length===100)
+  }
   const [feedback,setFeedback]=useState('')
   const {run,busy,status}=useActivity(en)
   const ai='/api/ai'
@@ -95,22 +104,38 @@ export default function Learn({en}:{en:boolean}){
       {active(job) && <button disabled={busy} className="control" onClick={()=>run(async()=>{await request(ai+'/'+job.id,'DELETE');await refresh()})}>{t('Cancel','إلغاء')}</button>}
       {job.result?.text && <p dir="auto">{job.result.text}</p>}
       {job.result?.cards?.map((card,i)=><details key={i} dir="auto"><summary>{card.front}</summary>{card.back}</details>)}
-      {job.result?.questions?.map((draft,i)=><details key={i}>
+      {job.result?.questions?.map((draft,i)=><details key={i} onToggle={event=>{
+        if(event.currentTarget.open && !bankPage) run(()=>loadBanks(0),'')
+      }}>
         <summary>{draft.prompt}</summary>
         <form onSubmit={e=>{
           e.preventDefault()
           const fields=new FormData(e.currentTarget)
           const answers=fields.getAll('answer').map(Number)
+          if(!answers.length){
+            const first=e.currentTarget.querySelector<HTMLInputElement>('input[name="answer"]')
+            first?.setCustomValidity(t('Select a correct answer.','اختار إجابة صح.'))
+            first?.reportValidity()
+            first?.setCustomValidity('')
+            return
+          }
           run(async()=>request('/api/content','POST',{
+            parentId:fields.get('bank')?Number(fields.get('bank')):null,
             title:fields.get('title'),kind:'QUESTION',language:fields.get('language'),visibility:'PRIVATE',published:false,
             data:{type:answers.length>1?'MULTIPLE':'MCQ',options:fields.getAll('option'),answers,hint:fields.get('hint'),explanation:fields.get('explanation'),aiGenerated:true}
           }),t('Draft saved to studio','حفظنا المسودة في الاستوديو'))
         }}>
+          <label>{t('Question bank','بنك الأسئلة')}<select name="bank">
+            <option value="">{t('Studio drafts','مسودات الاستوديو')}</option>
+            {banks.map(bank=><option key={bank.id} value={bank.id}>{bank.title}</option>)}
+          </select></label>
+          {moreBanks && <button type="button" className="control" disabled={busy}
+            onClick={()=>run(()=>loadBanks(bankPage),'')}>{t('More banks','بنوك أسئلة أكتر')}</button>}
           <label>{t('Question','سؤال')}<textarea name="title" defaultValue={draft.prompt} required maxLength={1000}/></label>
           <label>{t('Language','اللغة')}<select name="language" defaultValue={/[ء-ي]/.test(draft.prompt)?'ar':'en'}><option value="ar">العربية</option><option value="en">English</option></select></label>
           {draft.choices.map((option,n)=><div className="actions" key={n}>
             <input type="checkbox" name="answer" value={n} aria-label={t('Correct ','صح ')+(n+1)} defaultChecked={draft.answers.includes(n)}/>
-            <input name="option" defaultValue={option} aria-label={t('Option ','اختيار ')+(n+1)} required/>
+            <input name="option" defaultValue={option} maxLength={500} aria-label={t('Option ','اختيار ')+(n+1)} required/>
           </div>)}
           <label>{t('Hint','تلميح')}<input name="hint" defaultValue={draft.hint}/></label>
           <label>{t('Explanation','الشرح')}<textarea name="explanation" defaultValue={draft.explanation}/></label>

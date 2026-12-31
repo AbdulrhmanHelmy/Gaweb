@@ -1,5 +1,29 @@
 import {test,expect} from '@playwright/test'
 
+test('Save an edited generation to an owned bank only after approval',async({page})=>{
+  await page.route('**/api/learning',route=>route.fulfill({json:{practice:[],history:[],progress:[]}}))
+  await page.route('**/api/ai',route=>route.fulfill({json:[{
+    id:5,status:'DONE',tokens:42,task:'QUESTIONS',result:{
+      questions:[{prompt:'One half',choices:['50%','25%'],answers:[0]}]
+    }
+  }]}))
+  await page.route('**/api/content?kind=BANK*',route=>route.fulfill({json:[
+    {id:1,title:'My bank',editable:true},{id:2,title:'Other bank',editable:false}
+  ]}))
+  await page.route('**/api/content',route=>route.fulfill({status:204}))
+  await page.goto('/learn')
+  await page.getByText('One half',{exact:true}).first().click()
+  await expect(page.getByRole('option',{name:'Other bank'})).toHaveCount(0)
+  await page.locator('select[name=bank]').selectOption('1')
+  await page.locator('textarea[name=title]').fill('One half as a percentage?')
+  const submitted=page.waitForRequest('**/api/content')
+  await page.getByRole('button',{name:'Approve as private draft'}).click()
+  expect((await submitted).postDataJSON()).toMatchObject({
+    parentId:1,published:false,visibility:'PRIVATE',title:'One half as a percentage?',
+    data:{options:['50%','25%'],answers:[0],aiGenerated:true}
+  })
+})
+
 const code='11111111-1111-1111-1111-111111111111'
 test.beforeEach(async({page})=>{
   await page.context().addCookies([{name:'locale',value:'en',url:'http://localhost:3000'}])

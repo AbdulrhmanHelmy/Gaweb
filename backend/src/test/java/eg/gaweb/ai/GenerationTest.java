@@ -13,6 +13,8 @@ class GenerationTest {
             """.trim();
         String valid = "{\"questions\":[" + item + "]}";
         assertEquals(valid,request.validate(valid));
+        assertThrows(IllegalArgumentException.class,()->request.validate(valid.replace("Choose","q".repeat(1001))));
+        assertThrows(IllegalArgumentException.class,()->request.validate(valid.replace("\"a\"","\""+"x".repeat(501)+"\"")));
         for (String invalid : new String[]{"[2]","[0,0]","[]","[0.2]","[\"1\"]"}) {
             assertThrows(IllegalArgumentException.class, () -> request.validate(valid.replace("[0]",invalid)));
         }

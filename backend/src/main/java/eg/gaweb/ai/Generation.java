@@ -97,7 +97,11 @@ record Generation(MultipartFile file, @Size(max=16000) String source, @Min(1) @M
     }
 
     private static String string(JsonNode value) {
-        require(value.isString() && !value.asString().isBlank() && value.asString().length()<=4000);
+        return string(value,4000);
+    }
+
+    private static String string(JsonNode value,int limit) {
+        require(value.isString() && !value.asString().isBlank() && value.asString().length()<=limit);
         return value.asString().strip().toLowerCase(Locale.ROOT);
     }
 
@@ -124,14 +128,15 @@ record Generation(MultipartFile file, @Size(max=16000) String source, @Min(1) @M
             require(choices.isArray() && choices.size()>=2 && choices.size()<=8);
             if (type.equals("BOOLEAN")) require(choices.size()==2);
             Set<String> labels = new HashSet<>();
-            for (var choice : choices) require(labels.add(string(choice)));
+            string(item.path("prompt"),1000);
+            for (var choice : choices) require(labels.add(string(choice,500)));
             require(answers.isArray() && (type.equals("MULTIPLE") ? answers.size()>=2 : answers.size()==1));
             Set<Integer> indices = new HashSet<>();
             for (var answer : answers) {
                 require(answer.isInt() && answer.asInt()>=0 && answer.asInt()<choices.size() && indices.add(answer.asInt()));
             }
-            if (hints) string(item.path("hint"));
-            if (explanations) string(item.path("explanation"));
+            if (hints) string(item.path("hint"),3000);
+            if (explanations) string(item.path("explanation"),3000);
             require(item.size()==3+(hints ? 1 : 0)+(explanations ? 1 : 0));
         }
         return root.toString();
