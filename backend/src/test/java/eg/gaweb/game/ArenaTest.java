@@ -25,6 +25,32 @@ class ArenaTest {
     }
 
     @Test
+    void cardsStayOpenAndRevealTheBackUntilAssessment() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.CARDS,5,List.of(4L)),user);
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '1 hour' where code=?",code);
+        assertEquals(Set.of(1),arena.view(code,user).get("back"));
+        assertEquals(true,arena.answer(code,user,new Arena.Answer(0,Set.of(1))).get("correct"));
+    }
+
+    @Test
+    void teamsPersistAcrossReconnectAndStayBalanced() {
+        var host=player();
+        var players=List.of(host,player(),player(),player());
+        var code=arena.create(new Arena.Rules(Arena.Mode.TEAM,30,List.of(4L)),host);
+        for(var member:players) {
+            if(member!=host) arena.lobby(code,"join",member);
+            arena.lobby(code,"ready",member);
+        }
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.players where game=? and side=1",Integer.class,code));
+        assertEquals(arena.view(code,host).get("players"),arena.view(code,players.getLast()).get("players"));
+        arena.answer(code,host,new Arena.Answer(0,Set.of(1)));
+        assertEquals(100,Arrays.stream((int[])arena.view(code,host).get("teams")).sum());
+    }
+
+    @Test
     void rankedPairUsesPrivateSnapshot() {
         var first=player();
         var second=player();

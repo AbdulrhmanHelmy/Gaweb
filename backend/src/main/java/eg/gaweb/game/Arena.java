@@ -155,7 +155,7 @@ public class Arena {
         if(mode==Mode.ADVENTURE) {
             var cleared=db.queryForObject("""
                 select coalesce((select cleared from gaweb.adventures where player=? and route=?),0)
-                """,Integer.class,player,rules.questions().toString());
+                """,Integer.class,player,route(rounds));
             if(cleared<rounds.size()) {
                 db.update("update gaweb.players set turn=? where game=? and player=?",cleared,code,player);
             }
@@ -165,6 +165,11 @@ public class Arena {
         }
         if (!mode.lobby()) startClock(code);
         return code;
+    }
+
+    private String route(List<Round> rounds) {
+        var snapshot=mapper.writeValueAsString(rounds);
+        return db.queryForObject("select 'v2:' || encode(sha256(convert_to(?, 'UTF8')), 'hex')",String.class,snapshot);
     }
 
     private void enroll(UUID code,long player) {
@@ -240,6 +245,12 @@ public class Arena {
                     eligible(member);
                     check(unblocked(code,member));
                 }
+                if(mode==Mode.TEAM) {
+                    Collections.shuffle(players);
+                    for (int index=0;index<players.size();index++) {
+                        db.update("update gaweb.players set side=? where game=? and player=?",index%2,code,players.get(index));
+                    }
+                }
                 if(mode==Mode.TOURNAMENT) {
                     check((1 << Math.min(5,mapper.readValue((String)game.get("deck"),Round[].class).length))>=players.size());
                     Collections.shuffle(players);
@@ -300,7 +311,7 @@ public class Arena {
                 """,code,player);
         }
         var people=db.queryForList("""
-            select player,ready,score,turn,finished from gaweb.players where game=? order by player
+            select player,ready,score,turn,finished,side from gaweb.players where game=? order by player
             """,code);
         var me=spectator?null:people.stream().filter(row->row.get("player").equals(player)).findFirst()
             .orElseThrow(()->new ResponseStatusException(FORBIDDEN));
@@ -311,9 +322,9 @@ public class Arena {
             people.stream().filter(row->!row.get("player").equals(player)).forEach(row->row.put("score",0));
         }
         result.put("players",people);
-        if ("TEAM".equals(game.get("mode"))) {
+        if (mode==Mode.TEAM && game.get("starts")!=null) {
             int[] totals=new int[2];
-            for(int i=0;i<people.size();i++) totals[i%2]+=(int)people.get(i).get("score");
+            for(var person:people) totals[((Number)person.get("side")).intValue()]+=(int)person.get("score");
             result.put("teams",totals);
         }
         result.put("host",game.get("host").equals(player));
@@ -370,7 +381,7 @@ public class Arena {
             return result;
         }
         Round round=deck[turn];
-        if(answer==null && remaining>0) {
+        if(answer==null && (remaining>0 || mode==Mode.CARDS)) {
             result.put("title",round.title());
             result.put("options",round.options());
             if(round.image()!=null) result.put("image",round.image());
@@ -379,7 +390,7 @@ public class Arena {
             return result;
         }
         check(answer==null || answer.turn()==turn);
-        boolean right=remaining>0 && answer!=null && round.answers().equals(answer.choices());
+        boolean right=(remaining>0 || mode==Mode.CARDS) && answer!=null && round.answers().equals(answer.choices());
         if (mode == Mode.SURVIVAL && !right) {
             result.put("lives", Math.max(0, lives - 1));
         }
@@ -390,12 +401,11 @@ public class Arena {
             right?100:0,done,code,player);
         if(mode==Mode.ADVENTURE) {
             int cleared=right?turn+1:turn;
-            var rules=mapper.readValue((String)game.get("rules"),Rules.class);
             db.update("""
                 insert into gaweb.adventures(player,route,cleared) values(?,?,?)
                 on conflict(player,route) do update set cleared=greatest(gaweb.adventures.cleared,excluded.cleared),
                     updated=now()
-                """,player,rules.questions().toString(),cleared);
+                """,player,route(Arrays.asList(deck)),cleared);
             db.update("""
                 delete from gaweb.adventures where player=? and route in (
                     select route from gaweb.adventures where player=? order by updated desc offset 100)
@@ -453,7 +463,8 @@ public class Arena {
                     continue;
                 }
                 long right=entrants[i+1];
-                boolean leftWins=outcome(moves.get(left))>=outcome(moves.get(right));
+                int comparison=Integer.compare(outcome(moves.get(left)),outcome(moves.get(right)));
+                boolean leftWins=comparison==0 ? random.nextBoolean() : comparison>0;
                 winners.add(leftWins?left:right);
                 db.update("update gaweb.players set finished=true where game=? and player=?",
                     code,leftWins?right:left);
