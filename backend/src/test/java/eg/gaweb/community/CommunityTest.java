@@ -25,6 +25,28 @@ class CommunityTest {
         return id::toString;
     }
 
+    @Test void onlyLinkedParentCanAllowOrRevokeGroups() {
+        var parent=account("PARENT");
+        var stranger=account("PARENT");
+        var child=account("STUDENT");
+        long id=Long.parseLong(child.getName());
+        db.update("update gaweb.accounts set minor=true,public_profile=false,guardian_id=? where id=?",
+            Long.valueOf(parent.getName()),id);
+        var group=new Classrooms.NewCircle("Private",false);
+        assertThrows(ResponseStatusException.class,()->classrooms.create(child,group));
+        assertTrue(classrooms.children(stranger).isEmpty());
+        var controls=new Classrooms.Controls(true,true);
+        assertThrows(ResponseStatusException.class,()->classrooms.controls(stranger,id,controls));
+        classrooms.controls(parent,id,controls);
+        assertTrue(classrooms.children(parent).getFirst().multiplayerAllowed());
+        classrooms.create(child,group);
+        assertEquals(1,classrooms.list(child).size());
+        classrooms.controls(parent,id,new Classrooms.Controls(false,false));
+        assertTrue(classrooms.list(child).isEmpty());
+        assertThrows(ResponseStatusException.class,()->classrooms.join(child,
+            new Classrooms.Join(classrooms.create(stranger,group))));
+    }
+
     @Test void enrollmentLimitsReportsToTheClassAndFamily() {
         var teacher = account("TEACHER");
         var student = account("STUDENT");

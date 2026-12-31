@@ -5,7 +5,8 @@ import { request } from '../api'
 
 type Badge={ar:string,en:string,metric:'MATCHES'|'WINS'|'XP'|'DAYS',goal:number}
 type Season={id:number,ar:string,en:string,starts:string,ends:string}
-type Summary={matches:number,xp:number,rating:number,wins:number,days:number,coins:number,items:string[],
+type League='BRONZE'|'SILVER'|'GOLD'|'DIAMOND'
+type Summary={league:League,seasonLeague:League,seasonRating:number,activeSeason:number|null,streak:number,timeZone:string,multiplayerAllowed:boolean,matches:number,xp:number,rating:number,wins:number,days:number,coins:number,items:string[],
   badges:Badge[],seasons:Season[],subjects:string[],profile:{country:string|null,grade:number|null}}
 type Entry={name:string,avatar:string,rating:number}
 
@@ -16,6 +17,10 @@ export default function Rewards({en}:{en:boolean}){
   const [filters,setFilters]=useState('')
   const [refresh,setRefresh]=useState(0)
   const t=(english:string,arabic:string)=>en?english:arabic
+  const leagues:Record<League,string>={
+    BRONZE:t('Bronze','برونزي'),SILVER:t('Silver','فضي'),GOLD:t('Gold','دهبي'),DIAMOND:t('Diamond','ماسي')
+  }
+  const currentSeason=summary?.seasons.find(s=>s.id===summary.activeSeason)
   const {run,status,busy}=useActivity(en)
   const labels=en?['Matches','XP','Rating','Ranked wins','Active days','Coins','Level']:
     ['الماتشات','نقط الخبرة','التقييم','مكسب في التصنيف','أيام اللعب','عملات','المستوى']
@@ -31,10 +36,32 @@ export default function Rewards({en}:{en:boolean}){
   return <Workspace en={en} title={en?'Your season':'موسمك'}>
     <p role="status">{status}</p>
     {summary && <>
+      {!summary.multiplayerAllowed && <p>{t('Multiplayer is disabled. Your guardian can change this in Community.','اللعب الجماعي مقفول. ولي أمرك يقدر يغيّر ده من المجتمع.')}</p>}
       <dl className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[summary.matches,summary.xp,summary.rating,summary.wins,summary.days,summary.coins,1+Math.floor(summary.xp/1000)].map((value,i)=>
           <div key={i} className="rounded-2xl border p-4"><dt>{labels[i]}</dt><dd className="text-3xl font-bold">{value}</dd></div>)}
       </dl>
+      <section>
+        <h3>{t('League','الدوري')} · {leagues[summary.league]} · {summary.rating}</h3>
+        <p>{t('Silver from 1000, Gold from 1100, Diamond from 1300.','الفضي من ١٠٠٠، الدهبي من ١١٠٠، والماسي من ١٣٠٠.')}</p>
+        {currentSeason && <p>{en?currentSeason.en:currentSeason.ar} · {leagues[summary.seasonLeague]} · {summary.seasonRating}</p>}
+        <h3>{t('Consecutive active days','أيام اللعب المتواصلة')} · {summary.streak}</h3>
+        <form onSubmit={e=>{
+          e.preventDefault()
+          const timeZone=new FormData(e.currentTarget).get('zone')
+          run(async()=>{
+            await request('/api/rewards/time-zone','PUT',{timeZone})
+            setRefresh(n=>n+1)
+          })
+        }}>
+          <label>{t('Time zone for daily activity','المنطقة الزمنية لحساب أيام اللعب')}
+            <select key={summary.timeZone} name="zone" defaultValue={summary.timeZone} dir="ltr">
+              {Array.from(new Set([summary.timeZone,'UTC',...Intl.supportedValuesOf('timeZone')])).map(zone=><option key={zone}>{zone}</option>)}
+            </select>
+          </label>
+          <button className="control" disabled={busy} type="submit">{t('Save time zone','احفظ المنطقة الزمنية')}</button>
+        </form>
+      </section>
       <h3>{t('Achievements','الإنجازات')}</h3>
       <div className="grid sm:grid-cols-2 gap-3">
         {summary.badges.map((badge,i)=>{
@@ -88,6 +115,7 @@ export default function Rewards({en}:{en:boolean}){
         <option value="">{t('All subjects','كل المواد')}</option>
         {summary?.subjects.map(s=><option key={s} value={s}>{s==='MATH'?t('Math','رياضيات'):s}</option>)}
       </select></label>
+      <label><input type="checkbox" name="friends" value="true"/>{t('Friends only','أصحابي بس')}</label>
       <button type="submit" className="control" disabled={busy}>{t('Filter','فلتر')}</button>
     </form>
     <ol>{board.map((entry,index)=><li key={index} className="flex justify-between p-3 border-b">

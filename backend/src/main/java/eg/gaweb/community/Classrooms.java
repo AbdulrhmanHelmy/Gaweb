@@ -41,8 +41,46 @@ public class Classrooms {
         if (!ok) throw new ResponseStatusException(FORBIDDEN);
     }
 
+    record Child(long id,String name,boolean multiplayerAllowed,boolean groupsAllowed) {}
+    record Controls(@NotNull Boolean multiplayerAllowed,@NotNull Boolean groupsAllowed) {}
+
+    @GetMapping("/children")
+    public List<Child> children(Principal actor) {
+        return db.query("""
+            select c.id,c.name,c.multiplayer_allowed,c.groups_allowed
+            from gaweb.accounts c join gaweb.accounts p on p.id=c.guardian_id
+            where p.id=? and p.role='PARENT' and p.verified and not p.suspended and c.minor
+            order by c.id
+            """,(rs,n)->new Child(rs.getLong(1),rs.getString(2),rs.getBoolean(3),rs.getBoolean(4)),
+            Long.valueOf(actor.getName()));
+    }
+
+    @PutMapping("/children/{id}")
+    public void controls(Principal actor,@PathVariable long id,@Valid @RequestBody Controls input) {
+        allowed(db.update("""
+            update gaweb.accounts c set multiplayer_allowed=?,groups_allowed=?
+            from gaweb.accounts p where p.id=c.guardian_id and c.id=? and p.id=?
+            and c.minor and p.verified and not p.suspended and p.role='PARENT'
+            """,input.multiplayerAllowed(),input.groupsAllowed(),id,Long.valueOf(actor.getName()))==1);
+        if (!input.groupsAllowed()) {
+            db.update("""
+                delete from gaweb.members m using gaweb.circles c
+                where m.person=? and m.circle=c.id and not c.classroom
+                """,id);
+            db.update("delete from gaweb.circles where owner=? and not classroom",id);
+        }
+    }
+
+    private void checkGroups(long user) {
+        allowed(db.queryForObject("""
+            select not minor or (guardian_id is not null and groups_allowed)
+            from gaweb.accounts where id=? for update
+            """,Boolean.class,user));
+    }
+
     @PostMapping
     public UUID create(Principal actor,@Valid @RequestBody NewCircle input) {
+        if (!input.classroom()) checkGroups(Long.parseLong(actor.getName()));
         return db.query("""
             insert into gaweb.circles(owner,title,classroom)
             select id,?,? from gaweb.accounts where id=? and verified
@@ -54,6 +92,8 @@ public class Classrooms {
     @PostMapping("/join")
     public void join(Principal actor,@Valid @RequestBody Join input) {
         long user = Long.parseLong(actor.getName());
+        if (!db.queryForObject("select exists(select from gaweb.circles where invite=? and classroom)",
+                Boolean.class,input.invite())) checkGroups(user);
         allowed(db.update("""
             insert into gaweb.members(circle,person) select c.id,a.id from gaweb.circles c
             join gaweb.accounts a on a.id=? and a.verified and (not a.minor or a.guardian_id is not null)
@@ -125,7 +165,7 @@ public class Classrooms {
             select c.name,t.subject,t.topic,count(t.id),count(*) filter(where t.correct)
             from gaweb.accounts c join gaweb.accounts p on p.id=c.guardian_id
             left join gaweb.attempts t on t.account_id=c.id
-            where p.id=? and p.role='PARENT' and p.verified and c.minor
+            where p.id=? and p.role='PARENT' and p.verified and not p.suspended and c.minor
             group by c.id,c.name,t.subject,t.topic order by c.id,t.subject,t.topic limit 200
             """,(rs,n)->new Family(rs.getString(1),rs.getString(2),rs.getString(3),rs.getLong(4),rs.getLong(5)),
             Long.valueOf(actor.getName()));

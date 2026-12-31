@@ -1,18 +1,29 @@
 'use client'
-import { useState } from 'react'
+import QuestionMedia from '../QuestionMedia'
+import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
 import { useActivity } from '../workspace'
 
+type Child={id:number,name:string,multiplayerAllowed:boolean,groupsAllowed:boolean}
 type Circle={id:number,title:string,classroom:boolean,invite?:string}
 type Summary={name:string,attempts:number,correct:number,subject:string,topic:string}
 type Detail={deadline?:string,members:{id:number,name:string,attempted:number,correct:number}[],tasks:{id:number,title:string}[]}
-type Question={title:string,data:{options:string[],type:string}}
+type Question={title:string,data:{image?:string,math?:string,options:string[],type:string}}
 type Feedback={correct:boolean,explanation:string,answers:number[]}
 const api='/api/circles'
 
 export default function Classes({en}:{en:boolean}){
   const t=(english:string,arabic:string)=>en?english:arabic
   const {run,busy,status}=useActivity(en)
+  const panel=useRef<HTMLDetailsElement>(null)
+  useEffect(()=>{
+    if(location.hash==='#family' && panel.current){
+      panel.current.open=true
+      document.getElementById('family')?.scrollIntoView()
+      run(async()=>setChildren(await request<Child[]>(api+'/children')),'')
+    }
+  },[])
+  const [children,setChildren]=useState<Child[]>()
   const [family,setFamily]=useState<Summary[]>()
   const [circles,setCircles]=useState<Circle[]>()
   const [active,setActive]=useState<Circle>()
@@ -35,7 +46,7 @@ export default function Classes({en}:{en:boolean}){
   }
   return <>
     <output aria-live="polite">{status}</output>
-    <details>
+    <details ref={panel}>
       <summary>{t('Classes, groups and family','الفصول والمجموعات والعيلة')}</summary>
       <div className="grid md:grid-cols-2 gap-6">
         <form onSubmit={e=>{
@@ -116,6 +127,7 @@ export default function Classes({en}:{en:boolean}){
             })
           }}>
             <strong>{question.title}</strong>
+            <QuestionMedia data={question.data} en={en}/>
             {question.data.options.map((option,i)=><label key={i} className="flex! items-center">
               <input className="w-5!" disabled={!!feedback} name="answer" value={i} type={question.data.type==='MULTIPLE'?'checkbox':'radio'}/>
               {option}{feedback?.answers.includes(i)&&' ✓'}
@@ -135,6 +147,26 @@ export default function Classes({en}:{en:boolean}){
           })}>{active.invite?t('Remove','شيل من المجموعة'):t('Leave','سيب المجموعة')}</button>
         </div>)}
       </section>}
+      <h2 id="family">{t('Family controls','إعدادات العيلة')}</h2>
+      <button className="control" disabled={busy} onClick={()=>run(async()=>{
+        setChildren(await request<Child[]>(api+'/children'))
+      },'')}>{t('Manage linked accounts','اتحكّم في الحسابات المرتبطة')}</button>
+      {children?.length===0 && <p>{t('To link a child, enter your email as guardian during registration. Sign in with this email to approve the invitation in your inbox.','عشان تربط حساب ابنك، اكتب إيميلك كولي أمر وقت تسجيله. سجّل دخول بنفس الإيميل ووافق من لينك الدعوة اللي وصلك.')}</p>}
+      {children?.map(child=><section key={[child.id,child.multiplayerAllowed,child.groupsAllowed].join('-')}>
+        <h3 dir="auto">{child.name}</h3>
+        <form onSubmit={e=>{
+          e.preventDefault()
+          const data=new FormData(e.currentTarget)
+          run(async()=>{
+            await request(api+'/children/'+child.id,'PUT',{multiplayerAllowed:data.has('multiplayer'),groupsAllowed:data.has('groups')})
+            setChildren(await request<Child[]>(api+'/children'))
+          })
+        }}>
+          <label><input name="multiplayer" type="checkbox" defaultChecked={child.multiplayerAllowed}/>{t('Allow multiplayer games','اسمح باللعب الجماعي')}</label>
+          <label><input name="groups" type="checkbox" defaultChecked={child.groupsAllowed}/>{t('Allow private groups','اسمح بالمجموعات الخاصة')}</label>
+          <button type="submit" className="control" disabled={busy}>{t('Save permissions','احفظ الصلاحيات')}</button>
+        </form>
+      </section>)}
       {family && <>
         <h2>{t('Linked children · correct / attempted','الأولاد المرتبطين بحسابك • الصح من المحاولات')}</h2>
         {!family.length && empty}
