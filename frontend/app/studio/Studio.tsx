@@ -1,4 +1,5 @@
 'use client'
+import QuestionMedia from '../QuestionMedia'
 import { useEffect,useState } from 'react'
 import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
@@ -19,6 +20,7 @@ export default function Studio({en}:{en:boolean}){
   const [items,setItems]=useState<Item[]>([])
   const [nextPage,setNextPage]=useState(0)
   const [more,setMore]=useState(false)
+  const [minor,setMinor]=useState<boolean>()
   const [editor,setEditor]=useState<Item>()
   const [filter,setFilter]=useState('')
   const [search,setSearch]=useState('')
@@ -34,6 +36,7 @@ export default function Studio({en}:{en:boolean}){
     if(page===0) setSelected([])
   }
   useEffect(()=>{
+    request<{minor:boolean}>('/api/auth/me').then(profile=>setMinor(profile.minor)).catch(()=>setMinor(true))
     run(async()=>{
       const id=new URLSearchParams(location.search).get('id')
       if(id && /^\d+$/.test(id)) setEditor(await request<Item>(api+'/'+id))
@@ -50,7 +53,7 @@ export default function Studio({en}:{en:boolean}){
     if(!editor) return
     const value=(key:string)=>String(form.get(key)||'').trim()
     const item:Item={...editor,title:value('title'),parentId:Number(value('parentId'))||null,
-      language:value('language'),visibility:value('visibility'),published:form.has('published')}
+      language:value('language'),visibility:minor!==false?'PRIVATE':value('visibility'),published:form.has('published')}
     if(item.kind==='QUESTION'){
       item.data={...item.data,type:value('type'),answers:form.getAll('answer').map(Number),
         options:form.getAll('option').map(v=>String(v).trim()),tags:value('tags').split(',').map(s=>s.trim()).filter(Boolean),
@@ -104,18 +107,19 @@ export default function Studio({en}:{en:boolean}){
             </select></label>
             {([['subject',t('Subject','المادة')],['topic',t('Topic','الموضوع')],['hint',t('Hint','تلميح')],['explanation',t('Explanation','الشرح')],['math',t('Math expression','تعبير رياضي')],['image',t('Image URL (HTTPS)','رابط الصورة (HTTPS)')],['tags',t('Tags separated by commas','وسوم بينها فاصلة إنجليزي')]] as const).map(([field,label])=>
               <label key={field}>{label}<input type={field==='image'?'url':'text'} name={field} defaultValue={field==='tags'?data?.tags?.join(', '):data?.[field]} dir="auto"/></label>)}
-            {data?.image?.startsWith('https://') && <img src={data.image} referrerPolicy="no-referrer" alt={editor.title}/>}
+            <QuestionMedia data={data} en={en}/>
             <label><input type="checkbox" name="reusable" defaultChecked={data?.reusable}/>{t('Allow copies','اسمح بالنسخ')}</label>
           </>}
           {editor.kind==='QUIZ' && <>
             <strong>{t('Choose questions','اختار الأسئلة')}</strong>
             {items.filter(i=>i.kind==='QUESTION').map(i=><label key={i.id}><input type="checkbox" name="questions" value={i.id} defaultChecked={data?.questions?.includes(i.id!)}/>{i.title}</label>)}
           </>}
+          {minor!==false?<p>{t('Younger players can only save private drafts.','اللاعيبة تحت ١٨ سنة يقدروا يحفظوا مسودات خاصة بس.')}</p>:<>
           <label>{t('Access','مين يقدر يشوفه')}<select name="visibility" defaultValue={editor.visibility}>
             <option value="PRIVATE">{t('Private','خاص')}</option><option value="PUBLIC">{t('Public','الكل')}</option>
             <option value="UNLISTED">{t('Anyone with link','أي حد معاه الرابط')}</option><option value="RESTRICTED">{t('Invited only','المدعوين بس')}</option>
           </select></label>
-          <label><input type="checkbox" name="published" defaultChecked={editor.published}/>{t('Publish','انشر')}</label>
+          <label><input type="checkbox" name="published" defaultChecked={editor.published}/>{t('Publish','انشر')}</label></>}
           {editor.editable && <button type="submit" className="control">{t('Save','احفظ')}</button>}
         </fieldset>
       </form>
@@ -125,7 +129,7 @@ export default function Studio({en}:{en:boolean}){
         {editor.editable && <button className="control" onClick={()=>run(async()=>setHistory(await request<Item[]>(api+'/'+editor.id+'/versions')))}>{t('Version history','النسخ القديمة')}</button>}
       </div>}
       {history.map(entry=><details key={entry.version}><summary>{entry.version} · {entry.title}</summary><pre>{JSON.stringify(entry.data,null,2)}</pre></details>)}
-      {editor.editable && editor.id && editor.visibility==='RESTRICTED' && <details><summary>{t('Manage access','إدارة الصلاحيات')}</summary>
+      {minor===false && editor.editable && editor.id && editor.visibility==='RESTRICTED' && <details><summary>{t('Manage access','إدارة الصلاحيات')}</summary>
         <form onSubmit={e=>{
           e.preventDefault()
           const emails=String(new FormData(e.currentTarget).get('emails')).split(',').map(s=>s.trim()).filter(Boolean)
@@ -163,7 +167,7 @@ export default function Studio({en}:{en:boolean}){
           anchor.click()
           URL.revokeObjectURL(url)
         }}>{t('Export JSON','نزّل ملف JSON')}</button>
-        {[true,false].map(published=><button className="control" key={String(published)} disabled={busy} onClick={()=>run(async()=>{
+        {(minor===false?[true,false]:[false]).map(published=><button className="control" key={String(published)} disabled={busy} onClick={()=>run(async()=>{
           const rows=items.filter(i=>selected.includes(i.id!)).map(i=>({...i,published}))
           await request(api+'/bulk','POST',rows)
           await load()

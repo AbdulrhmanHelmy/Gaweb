@@ -107,7 +107,16 @@ public class AccountService {
 
     @Transactional
     public void consent(String token, long guardian) {
-        db.update("update gaweb.accounts set guardian_id=? where id=?", guardian, consume(token,"consent",guardian));
+        var eligible=db.queryForList("""
+            select id from gaweb.accounts where id=? and role='PARENT' and verified and not suspended and not minor
+            for update
+            """,Long.class,guardian);
+        if (eligible.isEmpty()) throw new ResponseStatusException(FORBIDDEN);
+        long child=consume(token,"consent",guardian);
+        if (db.update("""
+            update gaweb.accounts set guardian_id=?,session_version=session_version+1
+            where id=? and minor and guardian_id is null
+            """,guardian,child)!=1) throw new ResponseStatusException(CONFLICT);
     }
 
     @Transactional
@@ -132,14 +141,15 @@ public class AccountService {
                 || rows.isEmpty()) throw new ResponseStatusException(UNAUTHORIZED);
         var row = rows.getFirst();
         var user = account((Long) row.get("id"));
-        if (!user.verified || (user.minor && user.guardianId == null)) throw new ResponseStatusException(FORBIDDEN);
+        if (!user.verified || (user.minor && !valid(user.id,(Long)row.get("session_version"),user.role))) throw new ResponseStatusException(FORBIDDEN);
         return new Session(user,(Long) row.get("session_version"));
     }
 
     boolean valid(long id, long version, String role) {
         return Boolean.TRUE.equals(db.queryForObject("""
             select exists(select from gaweb.accounts where id=? and session_version=? and role=?
-                and verified and not suspended and (not minor or guardian_id is not null))
+                and verified and not suspended and (not minor or exists(select from gaweb.accounts p where p.id=gaweb.accounts.guardian_id
+                    and p.verified and not p.suspended and p.role='PARENT')))
             """, Boolean.class,id,version,role));
     }
 

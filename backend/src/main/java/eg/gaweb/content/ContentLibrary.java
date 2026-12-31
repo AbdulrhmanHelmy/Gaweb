@@ -48,6 +48,11 @@ public class ContentLibrary {
             row.getInt("version"),row.getBoolean("editable"));
     }
 
+    private void requireAdult(String user) {
+        if (db.queryForObject("select exists(select from gaweb.accounts where id=? and minor)",
+                Boolean.class,Long.valueOf(user))) throw new ResponseStatusException(FORBIDDEN);
+    }
+
     private boolean admin(String user) {
         return Boolean.TRUE.equals(db.queryForObject(
             "select exists(select 1 from gaweb.accounts where id=? and role='ADMIN')",Boolean.class,Long.valueOf(user)));
@@ -90,6 +95,7 @@ public class ContentLibrary {
 
     @Transactional
     public ContentItem save(@Valid @NotNull ContentItem input,String user) {
+        if (input.published()) requireAdult(user);
         boolean curriculum = input.kind().equals("CURRICULUM");
         if (curriculum && !admin(user)) {
             throw new ResponseStatusException(FORBIDDEN);
@@ -186,6 +192,7 @@ public class ContentLibrary {
 
     @Transactional
     public void grant(long id,String user,List<String> emails) {
+        requireAdult(user);
         if (db.queryForList("select id from gaweb.content where id=? and owner_key=? for update",id,user).isEmpty()) {
             throw new ResponseStatusException(NOT_FOUND);
         }
@@ -193,7 +200,7 @@ public class ContentLibrary {
         for (String email : emails) {
             db.update("""
                 insert into gaweb.content_access select ?,id from gaweb.accounts
-                where email=lower(?) and verified on conflict do nothing
+                where email=lower(?) and verified and not minor on conflict do nothing
                 """,id,email.strip());
         }
     }

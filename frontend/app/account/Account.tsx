@@ -74,6 +74,7 @@ export default function Account({en}:{en:boolean}){
         {['login','register','reset'].includes(action) && password}
         {action==='register' && <>
           <label><input type="checkbox" checked={minor} onChange={e=>setMinor(e.target.checked)}/>{labels.minor}</label>
+          {minor && <p>{en?'Use the email of a verified parent account. An administrator can assign the parent role.':'اكتب إيميل حساب ولي أمر متأكّد. المدير يقدر يدي للحساب صلاحية ولي أمر.'}</p>}
           {minor && <label>{labels.guardian}<input type="email" required name="guardianEmail"/></label>}
         </>}
         {action==='me' && user && <>
@@ -83,6 +84,7 @@ export default function Account({en}:{en:boolean}){
         <button className="control" type="submit" disabled={busy}>{labels[action]}</button>
       </form>
       {user && <>
+        {user.role==='PARENT' && <a className="control" href="/community#family">{en?'Family controls':'إعدادات العيلة'}</a>}
         {['ADMIN','MODERATOR'].includes(user.role) && <a href="/admin">{en?'Administration':'الإدارة'}</a>}
         <button className="control mt-5" disabled={busy} onClick={()=>submit('logout',new FormData())}>{labels.logout}</button>
         <details><summary>{labels.delete}</summary>
