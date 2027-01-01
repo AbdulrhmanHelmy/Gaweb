@@ -175,6 +175,31 @@ net
     'rooms verified in ms including countdown',
     Math.round(performance.now() - started),
   )
+  if (process.env.GAWEB_TEST_RANKED === '1') {
+    // Disposable fixture only. Ten isolated prompts with option zero correct.
+    const rules = { mode: 'RANKED', seconds: 20, questions: [] }
+    const [code, otherCode] = await Promise.all([host('games', rules), guest('games', rules)])
+    assert.equal(otherCode, code)
+    const path = 'games/' + code
+    assert.equal((await guest(path)).players.length, 2)
+    await new Promise(resolve => setTimeout(resolve, 3400))
+    for (let turn = 0; turn < 10; turn++) {
+      const [left, right] = await Promise.all([host(path), guest(path)])
+      assert.equal(left.title, right.title)
+      assert.ok(left.title && !('answers' in left))
+      const responses = await Promise.all([
+        host(path, { turn, choices: [0] }),
+        guest(path, { turn, choices: [1] }),
+      ])
+      assert.ok(responses.every(response => !('correct' in response)))
+    }
+    const [winner, loser] = await Promise.all([host(path), guest(path)])
+    assert.ok(winner.finished && loser.finished)
+    assert.deepEqual([winner.myScore, loser.myScore], [1000, 0])
+    const ratings = await Promise.all([host('rewards'), guest('rewards')])
+    assert.deepEqual(ratings.map(row => row.rating), [1016, 984])
+    console.log('Ranked verified', winner.myScore, loser.myScore, ratings.map(row => row.rating))
+  }
   await host('auth/logout', {})
   await guest('auth/logout', {})
   await browser.close()

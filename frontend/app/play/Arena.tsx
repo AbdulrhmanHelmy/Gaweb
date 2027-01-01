@@ -5,8 +5,8 @@ import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
-type Player={side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
-type Room={invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+type Player={host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
+type Room={pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 import Lobby from './Lobby'
@@ -115,6 +115,7 @@ export default function Arena({en}:{en:boolean}){
       pending=true
       try{
         const state=await request<Room>(path)
+        if(live && state.pairedCode){enter(state.pairedCode);return}
         if(live){setOffline(false);update(state)}
       } catch(error) {
         if(!live) return
@@ -152,10 +153,10 @@ export default function Arena({en}:{en:boolean}){
   function action(name:string){
     run(async()=>{
       await request(path+'/'+name,'POST')
-      if(name==='cancel') enter('')
+      if(name==='cancel'||name==='leave') enter('')
     },'')
   }
-  const share=code?location.origin+'/play?room='+code:''
+  const share=code?location.origin+'/play?room='+(room?.invite||code):''
   const points=t('points','نقطة')
   if(!code && !screen){
     if(!home)return <output>{status || t('Loading games…','بنحمّل الألعاب…')}</output>
@@ -220,11 +221,13 @@ export default function Arena({en}:{en:boolean}){
             room.countdown>0?t('Starting in','هنبدأ كمان')+' '+room.countdown:
             <bdi>{Math.min(room.turn+1,room.total)} / {room.total} · {room.remaining} {t('seconds','ثانية')}</bdi>}
         </section>:room.turn===undefined ? <section>
-          <label>{t('Room code','كود الأوضة')}<input readOnly value={room.invite || code} dir="ltr"/></label>
+          {room.mode==='RANKED'?<p>{t('Searching for an opponent…','بندور على منافس…')}</p>:<>
+          <label>{t('Room code','كود الأوضة')}<input readOnly value={room.invite || code} dir="ltr"/></label></>}
           <div className="actions mt-4">
             {room.mode!=='RANKED' && <button className="control" onClick={()=>run(async()=>navigator.clipboard.writeText(share))}>{t('Copy invite link','انسخ لينك الدعوة')}</button>}
-            <button className="control" disabled={busy} onClick={()=>action('ready')}>{t('Ready','جاهز')}</button>
-            {room.host && <button className="control" disabled={busy || room.players.length<2 || !room.players.every(p=>p.ready)} onClick={()=>action('start')}>{t('Start match','ابدأ الماتش')}</button>}
+            <button className="control" disabled={busy} hidden={room.mode==='RANKED'} onClick={()=>action(room.ready?'unready':'ready')}>{room.ready?t('Not ready','مش جاهز'):t('Ready','جاهز')}</button>
+            <button className="control" disabled={busy} onClick={()=>action('leave')}>{room.host?t('Cancel','إلغاء'):t('Leave','اخرج')}</button>
+            {room.host && room.mode!=='RANKED' && <button className="control" disabled={busy || room.players.length<2 || !room.players.every(p=>p.ready)} onClick={()=>action('start')}>{t('Start match','ابدأ الماتش')}</button>}
           </div>
         </section>:room.finished?<section className="result">
           <h2>{t('Results','النتيجة')}</h2>
@@ -259,7 +262,7 @@ export default function Arena({en}:{en:boolean}){
         <section>
           {room.teams && <h3>{t('Gold','دهبي')} {room.teams[0]} · {t('Blue','أزرق')} {room.teams[1]}</h3>}
           {room.players.map((player,i)=><div key={player.player} className="actions justify-between py-3">
-            <strong>{t('Player','لاعب')} {i+1} {room.mode==='TEAM' && player.side!=null && (player.side===1?t('Blue','أزرق'):t('Gold','دهبي'))}</strong>
+            <strong>{t('Player','لاعب')} {i+1} {player.host && t('(host)','(صاحب الأوضة)')} {room.mode==='TEAM' && player.side!=null && (player.side===1?t('Blue','أزرق'):t('Gold','دهبي'))}</strong>
             {room.turn===undefined?(player.ready?t('Ready','جاهز'):t('Waiting','مستني')):player.score+' '+points}
           </div>)}
           {room.bot!==undefined && <div>{modes.BOT} · {room.bot} {points}</div>}

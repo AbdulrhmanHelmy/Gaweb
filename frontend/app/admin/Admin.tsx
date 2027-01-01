@@ -190,12 +190,13 @@ export default function Admin({en}:{en:boolean}){
               return
             }
             run(async()=>{
-              await request('/api/admin/ranked','POST',{title:data.get('title'),subject:data.get('subject'),options,answers})
+              await request('/api/admin/ranked','POST',{title:data.get('title'),subject:data.get('subject'),scopeId:Number(data.get('scopeId'))||undefined,options,answers})
               form.reset()
               setData(await request<Dashboard>('/api/admin?page='+page))
             })
           }}>
             <label>{t('Private question','سؤال سرّي')}<textarea dir="auto" name="title" required maxLength={500}/></label>
+            <label>{t('Curriculum ID (optional)','رقم المنهج (اختياري)')}<input type="number" min="1" name="scopeId"/></label>
             <label>{t('Subject code in uppercase English letters','رمز المادة بحروف إنجليزي كبيرة')}<input name="subject" dir="ltr" required pattern="[A-Z]{1,40}"/></label>
             {[0,1,2,3].map(i=><div key={i} className="actions">
               <label>{t('Option','اختيار')} {i+1}<input name="option" dir="auto" required maxLength={200}/></label>

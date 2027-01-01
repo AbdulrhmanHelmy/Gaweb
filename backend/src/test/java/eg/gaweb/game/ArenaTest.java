@@ -139,6 +139,84 @@ class ArenaTest {
     }
 
     @Test
+    void deadlineWorkerAdvancesBothTurnsWithoutViews() {
+        var host=player();
+        var guest=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(4L,4L)),host);
+        arena.lobby(code,"join",guest);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"start",host);
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '22 seconds' where code=?",code);
+        arena.advanceRounds();
+        arena.advanceRounds();
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.moves where game=?",Integer.class,code));
+        assertEquals(1,arena.view(code,guest).get("turn"));
+    }
+
+    @Test
+    void privateFriendlySnapshotRequiresAdultMembership() {
+        var owner=player();
+        var guest=player();
+        var outsider=player();
+        db.update("""
+            update gaweb.content set owner_key=?,visibility='PRIVATE',published=false,approved=false
+            where id in (3,4,5)
+            """,owner.getName());
+        var rules=new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(),null,3L,1,null,null,null);
+        var code=arena.create(rules,owner);
+        var invite=(String)arena.view(code,owner).get("invite");
+        arena.byInvite(invite,"join",guest);
+        arena.lobby(code,"ready",owner);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"start",owner);
+        beginRound(code);
+        var question=arena.view(code,guest);
+        assertTrue(question.containsKey("options"));
+        assertFalse(question.containsKey("answers"));
+        assertEquals(0,arena.pool(guest,Arena.Mode.CLASSIC,3L,null,null).get("available"));
+        assertThrows(ResponseStatusException.class,()->arena.view(code,outsider));
+    }
+
+    @Test
+    void curriculumAndGeneralQueuesAreIndependent() {
+        seedCompetition(10);
+        db.update("update gaweb.competition_pool set scope_id=1");
+        seedCompetition(10);
+        var user=player();
+        var general=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        var school=new Arena.Rules(Arena.Mode.RANKED,20,List.of(),null,1L);
+        var code=arena.create(school,user);
+        assertNotEquals(code,arena.create(general,player()));
+        assertEquals(code,arena.create(school,player()));
+    }
+
+    @Test
+    void expiryAndSuspensionPreventMatching() {
+        seedCompetition(10);
+        var first=player();
+        var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        var stale=arena.create(rules,first);
+        db.update("update gaweb.games set expires=now()-interval '1 second' where code=?",stale);
+        var host=player();
+        var ticket=arena.create(rules,host);
+        assertNotEquals(stale,ticket);
+        db.update("update gaweb.accounts set suspended=true where id=?",Long.parseLong(host.getName()));
+        assertNotEquals(ticket,arena.create(rules,player()));
+    }
+
+    @Test
+    void blocksApplyInBothDirections() {
+        seedCompetition(10);
+        var one=player();
+        var two=player();
+        db.update("insert into gaweb.connections(person,target,blocked) values(?,?,true)",
+            Long.parseLong(one.getName()),Long.parseLong(two.getName()));
+        var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        assertNotEquals(arena.create(rules,two),arena.create(rules,one));
+    }
+
+    @Test
     void wideningMatchesExistingTicketsAndRecoversGuest() {
         seedCompetition(10);
         var first=player();

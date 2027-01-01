@@ -53,7 +53,7 @@ jobs:
           docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
         env:
           DB_PASSWORD: ephemeral
-      - name: Authenticate two players and settle a duel
+      - name: Verify ten friendly rooms and settle a rated duel
         env:
           DB_URL: jdbc:postgresql://localhost:55432/gaweb
           DB_USER: gaweb
@@ -71,7 +71,13 @@ jobs:
           web=$!
           trap 'kill "$web" "$api"' EXIT
           curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://localhost:8080/actuator/health/readiness
-          node tests/live-room.cjs
+          # Seed only the ephemeral PostgreSQL service after migrations.
+          docker exec -i "${{ job.services.db.id }}" psql -U gaweb -d gaweb -v ON_ERROR_STOP=1 <<'SQL'
+          insert into gaweb.competition_pool(payload,subject)
+          select jsonb_build_object('title',gen_random_uuid()::text,'options',jsonb_build_array('A','B'),
+            'answers',jsonb_build_array(0),'subject','ART'),'ART' from generate_series(1,10);
+          SQL
+          GAWEB_TEST_ROOMS=10 GAWEB_TEST_RANKED=1 node tests/live-room.cjs
       - name: Restore a custom archive into a fresh database
         env:
           POSTGRES_CONTAINER: ${{ job.services.db.id }}

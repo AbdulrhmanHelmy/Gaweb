@@ -53,6 +53,18 @@ public class Arena {
     record Round(String title, List<String> options, Set<Integer> answers, String math, String image, String subject) {}
 
     private final JdbcTemplate db;
+    private final Map<Long,Window> invites=new HashMap<>();
+    private record Window(Instant until,int attempts) {}
+
+    private synchronized void throttle(long player) {
+        Instant now=Instant.now();
+        if(invites.size()>=1024) invites.values().removeIf(window->!window.until().isAfter(now));
+        var window=invites.get(player);
+        if(window==null || !window.until().isAfter(now)) window=new Window(now.plusSeconds(60),0);
+        if(window.attempts()>=30 || invites.size()>=4096 && !invites.containsKey(player))
+            throw new ResponseStatusException(TOO_MANY_REQUESTS);
+        invites.put(player,new Window(window.until(),window.attempts()+1));
+    }
     private final ObjectMapper mapper;
     private final RoomSocket socket;
     private final eg.gaweb.content.Selection selection;
@@ -256,6 +268,16 @@ public class Arena {
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay=3000)
     public void advanceRounds() {
+        var clocks=db.queryForList("""
+            select g.code,p.player from gaweb.games g join gaweb.players p on p.game=g.code
+            where g.mode in ('RANKED','FRIENDLY','TEAM','ROOM','ROYALE','ASYNC')
+              and not g.cancelled and not p.finished and g.expires>now()
+              and (case when g.mode='ASYNC' then p.joined+interval '3 seconds' else g.starts end)
+                  + make_interval(secs=>g.seconds*(p.turn+1))<=clock_timestamp()
+            order by g.starts limit 48 for update of g skip locked
+            """);
+        for(var clock:clocks) state((UUID)clock.get("code"),(long)clock.get("player"),null,true);
+
         var due=db.queryForList("""
             select code from gaweb.games where not cancelled and expires>now()
               and mode='TOURNAMENT' and starts+make_interval(secs=>seconds)<=now()
@@ -375,6 +397,7 @@ public class Arena {
 
     @PostMapping("/invite/{invite:[A-Fa-f0-9]+}/{action:join|watch}")
     public UUID byInvite(@PathVariable String invite,@PathVariable String action,Principal user) {
+        throttle(Long.parseLong(user.getName()));
         check(invite.length()==12);
         eligible(Long.parseLong(user.getName()));
         var rooms=db.queryForList("""
@@ -454,6 +477,7 @@ public class Arena {
         check(game.get("rules")!=null && !Set.of("RANKED","DAILY").contains(game.get("mode")));
         check(db.queryForObject("select exists(select from gaweb.players where game=? and player=? and finished)",
             Boolean.class,code,Long.valueOf(user.getName())));
+        check(!Boolean.TRUE.equals(game.get("private_deck")) || game.get("host").equals(Long.valueOf(user.getName())));
         var rules=mapper.readValue((String)game.get("rules"),Rules.class);
         if (rules.sourceId()!=null || rules.count()!=null) rules=rules.deck(List.of());
         return create(rules,user);
@@ -473,12 +497,12 @@ public class Arena {
             select paired_code from gaweb.games where code=? and host=? and paired_code is not null
             """,UUID.class,code,Long.valueOf(user.getName()));
         if(!redirects.isEmpty()) return Map.of("pairedCode",redirects.getFirst());
-        return state(code,Long.parseLong(user.getName()),null);
+        return state(code,Long.parseLong(user.getName()),null,false);
     }
 
     @PostMapping("/{code}")
     public Map<String,Object> answer(@PathVariable UUID code,Principal user,@Valid @RequestBody Answer answer) {
-        return state(code,Long.parseLong(user.getName()),answer);
+        return state(code,Long.parseLong(user.getName()),answer,false);
     }
 
     private List<Map<String,Object>> participants(List<Map<String,Object>> people) {
@@ -492,10 +516,10 @@ public class Arena {
         return views;
     }
 
-    private Map<String,Object> state(UUID code,long player,Answer answer) {
+    private Map<String,Object> state(UUID code,long player,Answer answer,boolean deadline) {
         var game=lock(code);
         Mode mode=Mode.valueOf((String)game.get("mode"));
-        if(mode.lobby() || mode==Mode.ASYNC) eligible(player);
+        if(!deadline && (mode.lobby() || mode==Mode.ASYNC)) eligible(player);
         boolean spectator=!db.queryForObject("select exists(select from gaweb.players where game=? and player=?)",Boolean.class,code,player);
         if(spectator) {
             if(answer!=null || !unblocked(code,player) || !db.queryForObject("""
@@ -539,7 +563,7 @@ public class Arena {
         }
         if(mode==Mode.ROYALE && game.get("starts")!=null) {
             var alive=people.stream().filter(person->!(boolean)person.get("finished")).toList();
-            if(alive.size()==1 && people.size()>1) {
+            if((answer!=null || deadline) && alive.size()==1 && people.size()>1) {
                 var survivor=alive.getFirst();
                 db.update("update gaweb.players set finished=true where game=? and player=?",code,survivor.get("player"));
                 survivor.put("finished",true);
@@ -616,6 +640,10 @@ public class Arena {
             return result;
         }
         Round round=deck[turn];
+        if(answer==null && !deadline && (mode.lobby() || mode==Mode.ASYNC) && remaining<=0) {
+            result.put("waiting",true);
+            return result;
+        }
         if(answer==null && (remaining>0 || mode==Mode.CARDS)) {
             result.put("title",round.title());
             result.put("options",round.options());
@@ -646,6 +674,11 @@ public class Arena {
                     select route from gaweb.adventures where player=? order by updated desc offset 100)
                 """,player,player);
             if(!done) startClock(code);
+        }
+        if(mode==Mode.ROYALE && !done && db.queryForObject(
+            "select count(*) from gaweb.players where game=? and not finished",Integer.class,code)==1) {
+            db.update("update gaweb.players set finished=true where game=? and not finished",code);
+            done=true;
         }
         socket.changed(code);
         if(mode!=Mode.EXAM && mode!=Mode.RANKED) result.put("correct",right);

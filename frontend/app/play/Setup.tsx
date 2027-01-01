@@ -38,7 +38,7 @@ export default function Setup({game,en,title,enter,exit}:{
  useEffect(()=>{
    let live=true
    setCounts({})
-   if(step!==1 || !rows?.length || !scope)return
+   if(step!==1 || !rows?.length || !scope || mode==='FRIENDLY' && scope==='MINE')return
    const params=new URLSearchParams({mode,roots:rows.map(row=>row.id).join(',')})
    request<Record<number,number>>('/api/games/counts?'+params).then(data=>{
      if(live)setCounts(data)
@@ -117,7 +117,7 @@ export default function Setup({game,en,title,enter,exit}:{
  const clock=mode==='CARDS'?t('Untimed','من غير وقت'):total?t('Total seconds','ثواني للجولة كلها'):t('Seconds per question','ثواني لكل سؤال')
  async function start(){
    setBusy(true)
-   const config=automatic?{mode,seconds:ranked?20:30}:{...filters,count,seconds,
+   const config=automatic?{mode,sourceId:ranked?sourceId:undefined,seconds:ranked?20:30}:{...filters,count,seconds,
      difficulty:mode==='BOT'?state.difficulty??'MEDIUM':undefined,playerLimit:group?limit:undefined}
    try{enter(await request<string>('/api/games','POST',{...config,questions:[]}))}
    catch(e){
@@ -142,7 +142,9 @@ export default function Setup({game,en,title,enter,exit}:{
     </>}
     {step===1 && <>
       <h2>{steps[1]}</h2>
-      {automatic?<strong>{fixed}</strong>:!scope?<div className="choices">
+      {automatic?<><strong>{fixed}</strong>
+        {ranked && <label>{t('Curriculum ID (empty for general knowledge)','رقم المنهج (سيبه فاضي للثقافة العامة)')}<input type="number" min="1" value={sourceId??''} onChange={e=>change({sourceId:Number(e.target.value)||undefined})}/></label>}</>:!scope?<div className="choices">
+        {mode==='FRIENDLY' && <button onClick={()=>change({scope:'MINE',sourceId:undefined,page:0,path:[]},true)}>{t('Private bank · adults only, share questions with one guest','بنك خاص · للكبار بس، شارك الأسئلة مع ضيف واحد')}</button>}
         {sources.map(([id,icon,name])=><button key={id} data-source={id} onClick={()=>{
           change({query:'',scope:id,sourceId:undefined,label:name,page:0,path:[],count:undefined},true)
         }}><span>{icon}</span>{name}</button>)}
