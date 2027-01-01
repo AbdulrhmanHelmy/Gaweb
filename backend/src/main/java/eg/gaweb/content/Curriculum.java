@@ -24,6 +24,11 @@ public class Curriculum {
             .replace("COUNTRIE","COUNTRY").replace("BRANCHE","BRANCH"),parentId,null,page);
     }
 
+    @GetMapping("/children")
+    List<Node> children(Principal actor,@RequestParam long parentId,@RequestParam(defaultValue="0") int page) {
+        return nodes(actor.getName(),"",parentId,null,page);
+    }
+
     @GetMapping("/nodes/{id}")
     Node node(Principal actor,@PathVariable long id) {
         return nodes(actor.getName(),"",null,id,0).stream().findFirst()

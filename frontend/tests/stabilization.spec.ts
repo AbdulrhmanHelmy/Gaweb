@@ -83,3 +83,33 @@ test('Guardian saves separate multiplayer and group permissions',async({page})=>
   await page.getByRole('button',{name:'Save permissions'}).click()
   expect((await sent).postDataJSON()).toEqual({multiplayerAllowed:true,groupsAllowed:false})
 })
+
+test('Curriculum setup uses the selected subject and blocks empty sections',async({page})=>{
+  await page.route('**/api/games/history',route=>route.fulfill({json:[]}))
+  await page.route('**/api/curriculum/grades?*',route=>route.fulfill({json:[
+    {id:102,nameEn:'Primary 1',nameAr:'أولى ابتدائي',playableCount:0,hasChildren:true}
+  ]}))
+  await page.route('**/api/curriculum/children?parentId=102&*',route=>route.fulfill({json:[
+    {id:103,nameEn:'Term 1',nameAr:'الترم الأول',playableCount:0,hasChildren:true}
+  ]}))
+  await page.route('**/api/curriculum/children?parentId=103&*',route=>route.fulfill({json:[
+    {id:200,nameEn:'Math',nameAr:'رياضيات',playableCount:4,hasChildren:true}
+  ]}))
+  await page.route('**/api/curriculum/children?parentId=200&*',route=>route.fulfill({json:[]}))
+  await page.route('**/api/games',route=>route.fulfill({json:code}))
+  await page.route('**/api/games/'+code,route=>route.fulfill({json:{
+    mode:'CLASSIC',players:[],turn:0,total:4,countdown:1,remaining:30,finished:false
+  }}))
+  await page.goto('/play')
+  await page.locator('#setup select').nth(1).selectOption('CURRICULUM')
+  const next=page.getByRole('combobox',{name:'Next level'})
+  await next.selectOption('102')
+  await expect(page.locator('select[name=sourceId]')).toHaveValue('')
+  expect(await page.locator('select[name=sourceId]').evaluate(el=>(el as HTMLSelectElement).validity.valueMissing)).toBe(true)
+  await next.selectOption('103')
+  await next.selectOption('200')
+  await expect(page.locator('[name=sourceId]')).toHaveValue('200')
+  const sent=page.waitForRequest('**/api/games')
+  await page.locator('#setup button[type=submit]').click()
+  expect((await sent).postDataJSON()).toMatchObject({sourceId:200,questions:[],mode:'CLASSIC'})
+})

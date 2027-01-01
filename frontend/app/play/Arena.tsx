@@ -1,4 +1,5 @@
 'use client'
+import CurriculumSource from './CurriculumSource'
 import QuestionMedia from '../QuestionMedia'
 import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
@@ -33,7 +34,7 @@ export default function Arena({en}:{en:boolean}){
   const [home,setHome]=useState<Home>()
   useEffect(()=>{
     let active=true
-    if(!home || code) return
+    if(!home || code || scope==='CURRICULUM') return
     if(scope==='MINE'){
       setSources(home.ownedTopics)
       return
@@ -297,7 +298,7 @@ export default function Arena({en}:{en:boolean}){
           {mode==='ADVENTURE' && <p>{t('Clear each level to save your progress. Use the same question sequence to resume.','كل مرحلة بتعدّيها بتتحفظ. اختار نفس الأسئلة بنفس الترتيب عشان تكمّل.')}</p>}
           {mode==='TOURNAMENT' && <p>{t('Add one question per knockout round. Four players need two questions, eight need three.','ضيف سؤال لكل دور. أربع لاعيبة محتاجين سؤالين، وتمانية محتاجين تلاتة.')}</p>}
           {!['RANKED','DAILY','CARDS'].includes(mode) && <label>{t('Time in seconds','الوقت بالثواني')}<input name="seconds" type="number" defaultValue={20} min={5} max={120} required/></label>}
-          {!['RANKED','DAILY'].includes(mode) && <label>{t('Question collection','مجموعة الأسئلة')}
+          {!['RANKED','DAILY'].includes(mode) && <fieldset className="grid gap-3"><legend>{t('Question collection','مجموعة الأسئلة')}</legend>
             {!['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode) && <select
               aria-label={t('Collection type','نوع المجموعة')} value={scope} onChange={event=>{
                 setTopic('')
@@ -308,13 +309,15 @@ export default function Arena({en}:{en:boolean}){
               <option value="PUBLIC">{t('Public topics','مواضيع عامة')}</option>
               <option value="CURRICULUM">{t('Curriculum topics','مواضيع المنهج')}</option>
             </select>}
-            <select name="sourceId" key={mode+topic+scope+sources.length} defaultValue={topic || ''}>
+            {scope==='CURRICULUM' && !['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode)
+              ? <CurriculumSource en={en}/>
+              : <select name="sourceId" aria-label={t('Topic','موضوع')} key={mode+topic+scope+sources.length} defaultValue={topic || ''}>
               <option value="">{t('Reviewed public questions','أسئلة عامة مراجَعة')}</option>
               {!['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode) &&
                 sources.filter(topic=>topic.questionCount>0).map(topic=>
                   <option key={topic.id} value={topic.id}>{topic.title} · {topic.questionCount}</option>)}
-            </select>
-          </label>}
+            </select>}
+          </fieldset>}
           <button type="submit" disabled={busy || home?.games.some(game=>game.id===mode && game.availability==='LOCKED')} className="control">{mode==='RANKED'?t('Find opponent','دوّر على منافس'):t('Play','العب')}</button>
         </form>
       </section>

@@ -135,6 +135,9 @@ class ExperienceTest {
         assertEquals(12,curriculum.browse(actor,"grades",null,0).size());
         assertEquals(6,curriculum.browse(actor,"grades",101L,0).size());
         assertEquals(1,curriculum.browse(actor,"topics",202L,0).size());
+        assertEquals(203L,curriculum.children(actor,202L,0).getFirst().id());
+        assertEquals(200L,curriculum.children(actor,103L,0).getFirst().id());
+        assertThrows(ResponseStatusException.class,()->curriculum.children(actor,3L,0));
         assertEquals(12,curriculum.grades(actor.getName(),12).getFirst().displayOrder());
         assertEquals(5,curriculum.browse(actor,"branches",null,0).size());
     }
