@@ -1,6 +1,8 @@
 package eg.gaweb.content;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -23,5 +25,23 @@ public class Selection {
               or shared)
             order by id limit 100
             """,Long.class,Long.valueOf(user),root,user,Long.valueOf(user),user,user);
+    }
+
+    public Map<Long,Integer> counts(String user,List<Long> roots,boolean multiplayer) {
+        var result=new HashMap<Long,Integer>();
+        db.query("""
+            select root.id,(select count(*) from gaweb.setup_pool(?,root.id,?)) total
+            from unnest(?::bigint[]) root(id)
+            """,(org.springframework.jdbc.core.RowCallbackHandler) row->{
+                result.put(row.getLong(1),row.getInt(2));
+            },user,multiplayer,roots.toArray(Long[]::new));
+        return result;
+    }
+
+    public List<Long> eligible(String user,Long root,boolean multiplayer,String difficulty,String language) {
+        return db.queryForList("""
+            select q.id from gaweb.setup_pool(?,?,?) p join gaweb.content q on q.id=p.id
+            where (?='' or q.data->>'difficulty'=?) and (?='' or q.language=?)
+            """,Long.class,user,root,multiplayer,difficulty,difficulty,language,language);
     }
 }

@@ -1,5 +1,5 @@
 'use client'
-import CurriculumSource from './CurriculumSource'
+import Setup from './Setup'
 import QuestionMedia from '../QuestionMedia'
 import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
@@ -29,23 +29,7 @@ export default function Arena({en}:{en:boolean}){
     CARDS:t('Flashcards','كروت مراجعة'),EXAM:t('Exam','امتحان'),ASYNC:t('Async challenge','تحدي في وقتك')
   }
   const [code,setCode]=useState('')
-  const [sources,setSources]=useState<Home['ownedTopics']>([])
-  const [scope,setScope]=useState('MINE')
-  const [topic,setTopic]=useState('')
   const [home,setHome]=useState<Home>()
-  useEffect(()=>{
-    let active=true
-    if(!home || code || scope==='CURRICULUM') return
-    if(scope==='MINE'){
-      setSources(home.ownedTopics)
-      return
-    }
-    setSources([])
-    request<Home['ownedTopics']>('/api/topics?scope='+scope).then(rows=>{
-      if(active) setSources(rows)
-    }).catch(()=>{if(active)setOffline(true)})
-    return ()=>{active=false}
-  },[scope,home?.ownedTopics,code])
   useEffect(()=>{
     if(!home)return
     let active=true
@@ -70,7 +54,15 @@ export default function Arena({en}:{en:boolean}){
   const [invite,setInvite]=useState('')
   const [feedback,setFeedback]=useState('')
   const [screen,setScreen]=useState('')
-  const [mode,setMode]=useState('CLASSIC')
+  useEffect(()=>{
+    function read(){
+      const game=new URLSearchParams(location.search).get('game')
+      setScreen(game && Object.hasOwn(modes,game)?game:'')
+    }
+    read()
+    window.addEventListener('popstate',read)
+    return ()=>window.removeEventListener('popstate',read)
+  },[])
   const {run,busy,status}=useActivity(en)
   const [sound,setSound]=useState(false)
   const audio=useRef<AudioContext|null>(null)
@@ -84,13 +76,13 @@ export default function Arena({en}:{en:boolean}){
     const selected=new URLSearchParams(location.search).get('topic')
     if(selected && !code){
       sessionStorage.removeItem('activeRoom')
-      setTopic(selected)
+      history.replaceState(null,'','/play?game=CLASSIC&topic='+encodeURIComponent(selected))
       setScreen('CLASSIC')
     }
     const link=new URLSearchParams(location.search).get('room')
     if(link){sessionStorage.removeItem('activeRoom');setInvite(link);setScreen('join')}
     const saved=sessionStorage.getItem('activeRoom')
-    if(!code && saved && !link) setCode(saved)
+    if(!code && saved && !link && !location.search.includes('game=')) setCode(saved)
     else if(!code) run(async()=>setMatches(await request<Match[]>(api+'/history')),'')
     return ()=>{audio.current?.close();audio.current=null}
   },[code])
@@ -168,9 +160,17 @@ export default function Arena({en}:{en:boolean}){
   if(!code && !screen){
     if(!home)return <output>{status || t('Loading games…','بنحمّل الألعاب…')}</output>
     return <Lobby {...{home,en,matches,enter,modes}} open={id=>{
-      if(id!=='join')setMode(id)
+      if(id!=='join')history.pushState(null,'','/play?game='+id)
       setScreen(id)
       window.scrollTo(0,0)
+    }}/>
+  }
+  if(!code && screen!=='join'){
+    const game=home?.games.find(item=>item.id===screen)
+    if(!game)return <output>{t('Loading game…','بنحمّل اللعبة…')}</output>
+    return <Setup key={screen} {...{game,en,enter}} title={modes[screen]} exit={()=>{
+      history.pushState(null,'','/play')
+      setScreen('')
     }}/>
   }
   return <Workspace en={en} title={t('Play arena','ساحة اللعب')}>
@@ -267,48 +267,7 @@ export default function Arena({en}:{en:boolean}){
       </>}
     </> : <>
       <button className="control" onClick={()=>{history.replaceState(null,'','/play');setScreen('')}}>{t('Back to games','ارجع للألعاب')}</button>
-      {screen!=='join' ? <section id="setup">
-        <img width="240" alt="" src={'/covers/'+mode+'.svg'}/>
-        <h2>{modes[mode]}</h2>
-        <form onSubmit={e=>{
-          e.preventDefault()
-          const data=new FormData(e.currentTarget)
-          const sourceId=Number(data.get('sourceId')) || undefined
-          const seconds=Number(data.get('seconds')??20)
-          run(async()=>enter(await request<string>(api,'POST',{mode,questions:[],sourceId,seconds,difficulty:data.get('difficulty')})),'')
-        }}>
-
-          {mode==='BOT' && <label>{t('Opponent difficulty','صعوبة الخصم')}<select name="difficulty" defaultValue="MEDIUM">
-            <option value="EASY">{t('Easy','سهل')} · 35%</option>
-            <option value="MEDIUM">{t('Medium','متوسط')} · 65%</option>
-            <option value="HARD">{t('Hard','صعب')} · 90%</option>
-          </select></label>}
-          {mode==='ADVENTURE' && <p>{t('Clear each level to save your progress. Use the same question sequence to resume.','كل مرحلة بتعدّيها بتتحفظ. اختار نفس الأسئلة بنفس الترتيب عشان تكمّل.')}</p>}
-          {mode==='TOURNAMENT' && <p>{t('Add one question per knockout round. Four players need two questions, eight need three.','ضيف سؤال لكل دور. أربع لاعيبة محتاجين سؤالين، وتمانية محتاجين تلاتة.')}</p>}
-          {!['RANKED','DAILY','CARDS'].includes(mode) && <label>{t('Time in seconds','الوقت بالثواني')}<input name="seconds" type="number" defaultValue={20} min={5} max={120} required/></label>}
-          {!['RANKED','DAILY'].includes(mode) && <fieldset className="grid gap-3"><legend>{t('Question collection','مجموعة الأسئلة')}</legend>
-            {!['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode) && <select
-              aria-label={t('Collection type','نوع المجموعة')} value={scope} onChange={event=>{
-                setTopic('')
-                setScope(event.target.value)
-              }}>
-              <option value="MINE">{t('My library','مكتبتي')}</option>
-              <option value="SHARED">{t('Shared with me','متشارك معايا')}</option>
-              <option value="PUBLIC">{t('Public topics','مواضيع عامة')}</option>
-              <option value="CURRICULUM">{t('Curriculum topics','مواضيع المنهج')}</option>
-            </select>}
-            {scope==='CURRICULUM' && !['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode)
-              ? <CurriculumSource en={en}/>
-              : <select name="sourceId" aria-label={t('Topic','موضوع')} key={mode+topic+scope+sources.length} defaultValue={topic || ''}>
-              <option value="">{t('Reviewed public questions','أسئلة عامة مراجَعة')}</option>
-              {!['TEAM','FRIENDLY','ASYNC','ROOM','ROYALE','TOURNAMENT'].includes(mode) &&
-                sources.filter(topic=>topic.questionCount>0).map(topic=>
-                  <option key={topic.id} value={topic.id}>{topic.title} · {topic.questionCount}</option>)}
-            </select>}
-          </fieldset>}
-          <button type="submit" disabled={busy || home?.games.some(game=>game.id===mode && game.availability==='LOCKED')} className="control">{mode==='RANKED'?t('Find opponent','دوّر على منافس'):t('Play','العب')}</button>
-        </form>
-      </section> : <section>
+      <section>
         <form onSubmit={e=>{
           e.preventDefault()
           const watch=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('name')==='watch'
@@ -326,7 +285,7 @@ export default function Arena({en}:{en:boolean}){
           <button type="submit" className="control" disabled={busy}>{t('Join room','ادخل الأوضة')}</button>
           <button type="submit" name="watch" className="control" disabled={busy}>{t('Watch scores as a spectator','اتفرّج على النقط كمشاهد')}</button>
         </form>
-      </section>}
+      </section>
     </>}
   </Workspace>
 }

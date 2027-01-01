@@ -88,3 +88,7 @@ Backend clean verify completed in 53.858 seconds with 47 passing, zero failures,
 [Mode acceptance, measured tests and outstanding work](BACKEND_REFACTOR_02.md) · [Chromium evidence](../design/PHASE_02_GALLERY.md) · [Operating contract](../architecture/API_CONVENTIONS.md#game-experience-phase-2) · [Migrations](../architecture/DATA_MODEL.md#phase-2-persistence)
 
 Fresh PostgreSQL 18.7 applied V1–V20 in 0.659 seconds of Flyway execution. The V17 upgrade was also exercised on a separate disposable database. A complete local verify counted 57 tests, 56 passed and one conditional container test skipped. The [web checkpoint workflow](https://github.com/AbdulrhmanHelmy/Gaweb/actions/runs/53146871979) succeeded, including the PostgreSQL service, browser checks, security gates and backup restoration.
+
+## Phase 2 · Discovery to match setup
+
+See the [setup contracts and measurement notes](SETUP_02.md) and [real-backend captures](../design/phase-02/setup/). Local Maven verification discovered 60 tests, with 59 passing and one conditional skip. Playwright passed 12 of 12. The production build, TypeScript and one live two-client room passed. Chromium checked 36 bilingual views and submitted two setup flows. CI results for this checkpoint were pending at local acceptance.

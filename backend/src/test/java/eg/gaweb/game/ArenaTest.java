@@ -16,6 +16,59 @@ class ArenaTest {
     @Autowired Arena arena;
     @Autowired JdbcTemplate db;
 
+    void seedCompetition(int size) {
+        db.update("""
+            insert into gaweb.competition_pool(payload,subject)
+            select jsonb_build_object('title',gen_random_uuid()::text,'options',jsonb_build_array('A','B'),
+              'answers',jsonb_build_array(0),'subject','ART'),'ART' from generate_series(1,?)
+            """,size);
+    }
+
+    @Test
+    void exactPoolAndPrivateRankedBoundary() {
+        var actor=player();
+        assertThrows(ResponseStatusException.class,()->arena.create(new Arena.Rules(Arena.Mode.RANKED,20,List.of()),actor));
+        var rules=new Arena.Rules(Arena.Mode.CLASSIC,20,List.of(),null,null,30,Arena.Difficulty.HARD,"en",null);
+        assertEquals(422,assertThrows(ResponseStatusException.class,()->arena.create(rules,actor)).getStatusCode().value());
+        assertThrows(ResponseStatusException.class,()->arena.create(new Arena.Rules(Arena.Mode.CLASSIC,20,List.of(),null,null,1,null,null,4),actor));
+    }
+
+    @Test
+    void privateQuestionsAreFilteredBeforeFreezingAndNeverSharedByRoom() {
+        var owner=player();
+        db.update("""
+            update gaweb.content set owner_key=?,visibility='PRIVATE',published=false,approved=false,
+              data=data||'{"difficulty":"HARD"}'::jsonb where id in (3,4,5)
+            """,owner.getName());
+        assertEquals(arena.pool(owner,Arena.Mode.CLASSIC,3L,null,null).get("available"),
+            arena.counts(owner,Arena.Mode.CLASSIC,List.of(3L)).get(3L));
+        assertEquals(1,arena.pool(owner,Arena.Mode.CLASSIC,3L,Arena.Difficulty.HARD,"ar").get("available"));
+        assertEquals(0,arena.pool(owner,Arena.Mode.CLASSIC,3L,Arena.Difficulty.EASY,"ar").get("available"));
+        assertEquals(0,arena.pool(player(),Arena.Mode.CLASSIC,3L,null,null).get("available"));
+        assertEquals(0,arena.pool(owner,Arena.Mode.ROOM,3L,null,null).get("available"));
+        var code=arena.create(new Arena.Rules(Arena.Mode.CLASSIC,15,List.of(),null,3L,1,Arena.Difficulty.HARD,"ar",null),owner);
+        db.update("update gaweb.content set title='Changed after creation' where id=4");
+        assertFalse(db.queryForObject("select rounds::text from gaweb.games where code=?",String.class,code).contains("Changed after creation"));
+    }
+
+    @Test
+    void allCatalogModesStartWithTheirOwnContract() {
+        seedCompetition(10);
+        for(var mode:Arena.Mode.values()) {
+            var user=player();
+            boolean fixed=mode==Arena.Mode.RANKED || mode==Arena.Mode.DAILY;
+            Integer limit=switch(mode) {
+                case TOURNAMENT,ROOM,TEAM,ROYALE,ASYNC -> 2;
+                default -> null;
+            };
+            var rules=new Arena.Rules(mode,20,List.of(),mode==Arena.Mode.BOT?Arena.Difficulty.EASY:null,
+                null,fixed?null:1,null,null,limit);
+            var id=arena.create(rules,user);
+            assertEquals(mode.name(),db.queryForObject("select mode from gaweb.games where code=?",String.class,id));
+            if(!fixed) assertEquals(1,db.queryForObject("select jsonb_array_length(rounds) from gaweb.games where code=?",Integer.class,id));
+        }
+    }
+
     Principal player() {
         var id=db.queryForObject("""
             insert into gaweb.accounts(email,name,password_hash,minor,verified)
@@ -87,6 +140,7 @@ class ArenaTest {
 
     @Test
     void rankedPairUsesPrivateSnapshot() {
+        seedCompetition(10);
         var first=player();
         var second=player();
         var rules=new Arena.Rules(Arena.Mode.RANKED,30,List.of(4L));
@@ -128,6 +182,7 @@ class ArenaTest {
 
     @Test
     void rankedPoolIsUnavailableInPractice() {
+        seedCompetition(9);
         var user=player();
         Long question=db.queryForObject("""
             insert into gaweb.competition_pool(payload,subject)
@@ -145,6 +200,7 @@ class ArenaTest {
 
     @Test
     void abandonedRankedDuelSettlesOnceAndRemovesExpiredRoom() {
+        seedCompetition(10);
         var host=player();
         var guest=player();
         var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
@@ -296,5 +352,3 @@ class ArenaTest {
             db.update("delete from gaweb.accounts where id=?",Long.parseLong(user.getName()));
         }
     }}
-
-

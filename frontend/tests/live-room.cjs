@@ -78,6 +78,44 @@ net
     baseURL: 'http://localhost:3000/api/',
   })
   const guest = await setup(other)
+  if (process.env.SETUP_SHOTS) {
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(8000)
+    for (const locale of ['ar', 'en']) {
+      await ctx.addCookies([{ name: 'locale', value: locale, url: 'http://localhost:3000' }])
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: width === 390 ? 850 : 960 })
+        for (const mode of ['CLASSIC', 'FRIENDLY', 'RANKED']) {
+          await page.goto('http://localhost:3000/play')
+          await page.locator('[data-game=' + mode + ']').click()
+          const capture = async (step) => {
+            await page.locator('#setup .stage').waitFor()
+            await page.evaluate(() => document.fonts.ready)
+            await page.waitForTimeout(320)
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'setup overflow '+mode+' '+locale+' '+width+' '+step)
+            await page.screenshot({fullPage:true,path:process.env.SETUP_SHOTS+'/'+mode+'-'+locale+width+'-'+step+'.png'})
+          }
+          await capture('details')
+          await page.locator('#setup .go').click()
+          await capture('content')
+          if (mode !== 'RANKED') await page.locator('[data-source=GENERAL]').click()
+          await page.locator('#setup .go').click()
+          await page.locator('#setup [aria-live]').filter({hasText:/[0-9]/}).waitFor()
+          await capture('settings')
+          if (width === 390 && locale === 'en' && mode !== 'RANKED') {
+            const created = page.waitForResponse(r => r.url().endsWith('/api/games') && r.request().method() === 'POST')
+            await page.locator('#setup .go').click()
+            const response=await created
+            assert.ok(response.ok(), 'setup failed '+response.status())
+            await page.waitForSelector('#setup',{state:'detached'})
+            await page.evaluate(()=>sessionStorage.removeItem('activeRoom'))
+          }
+        }
+      }
+    }
+    await page.close()
+    console.log('36 real setup views and two created games')
+  }
   const rooms = Number(process.env.GAWEB_TEST_ROOMS || 1)
   assert.ok(Number.isInteger(rooms) && rooms >= 1 && rooms <= 10)
   const started = performance.now()
