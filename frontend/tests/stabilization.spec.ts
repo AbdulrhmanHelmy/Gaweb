@@ -26,6 +26,10 @@ test('Save an edited generation to an owned bank only after approval',async({pag
 
 const code='11111111-1111-1111-1111-111111111111'
 test.beforeEach(async({page})=>{
+  await page.route('**/api/dashboard',route=>route.fulfill({json:{
+    user:{displayName:'Player',level:1,xp:0,rating:1000},
+    platform:{onlineUsers:1,activeMatches:0},ownedTopics:[],games:[]
+  }}))
   await page.context().addCookies([{name:'locale',value:'en',url:'http://localhost:3000'}])
   await page.route('**/api/auth/csrf',route=>route.fulfill({json:{token:'test'}}))
 })

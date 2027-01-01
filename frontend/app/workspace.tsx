@@ -28,7 +28,7 @@ export function Workspace({en,title,children}:{en:boolean,title:string,children:
       <nav className="flex gap-2 flex-wrap">
         <a href="/" className="control"><img src="/icon.svg" width="26" alt=""/>{en?'Gaweb':'جاوب'}</a>
         <a href="/account" className="control">{en?'Account':'حسابي'}</a>
-        <a href="/studio" className="control">{en?'Studio':'الاستوديو'}</a>
+        <a href="/studio" className="control">{en?'My library':'مكتبتي'}</a>
         <a href="/play" className="control">{en?'Play':'العب'}</a>
         <a href="/rewards" className="control">{en?'Rewards':'المكافآت'}</a>
         <a href="/learn" className="control">{en?'Learn':'اتعلّم'}</a>

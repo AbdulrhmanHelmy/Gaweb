@@ -12,14 +12,14 @@ export default function Account({en}:{en:boolean}){
     reset:'Reset password',me:'Save profile',logout:'Sign out',delete:'Delete account',title:'Your account',
     email:'Email',password:'Password (12–64 characters)',name:'Display name',minor:'I’m under 18',
     guardian:'Guardian email',avatar:'Avatar',visible:'Show profile publicly',confirm:'Permanently delete your account?',
-    sent:'Check your email for next steps. Younger players also need guardian consent.', loading:'Loading…',
+    sent:'Check your email for next steps.', loading:'Loading…',
     role:'Role',parent:'Sign in with your parent account to approve.'
   } : {
     login:'تسجيل الدخول',register:'اعمل حساب',recover:'نسيت كلمة السر',verify:'أكد الإيميل',consent:'وافق كولي أمر',
     reset:'غيّر كلمة السر',me:'احفظ بياناتك',logout:'تسجيل الخروج',delete:'امسح الحساب',title:'حسابك',
     email:'الإيميل',password:'كلمة السر (من ١٢ لـ ٦٤ حرف)',name:'اسمك على جاوب',minor:'سني أقل من ١٨ سنة',
     guardian:'إيميل ولي الأمر',avatar:'صورتك الرمزية',visible:'خلّي حسابي ظاهر للكل',confirm:'تمسح حسابك نهائي؟',
-    sent:'راجع إيميلك عشان تكمّل. لو أقل من ١٨ سنة محتاج موافقة ولي أمرك كمان.',loading:'بنحمّل…',
+    sent:'راجع إيميلك عشان تكمّل.',loading:'بنحمّل…',
     role:'الدور',parent:'سجّل دخول بحساب ولي الأمر عشان توافق.'
   }
   const [user,setUser]=useState<Profile|null>()
@@ -53,6 +53,10 @@ export default function Account({en}:{en:boolean}){
       if(next==='login'||next==='me') setUser(await request<Profile>('/api/auth/me'))
       if(['logout','delete','reset'].includes(next)) setUser(null)
       if(next==='login' && mode==='consent') return
+      if(next==='login'){
+        location.assign('/play')
+        return
+      }
       if(link) history.replaceState(null,'','/account')
       setMode('login')
       setMinor(false)
@@ -74,17 +78,18 @@ export default function Account({en}:{en:boolean}){
         {['login','register','reset'].includes(action) && password}
         {action==='register' && <>
           <label><input type="checkbox" checked={minor} onChange={e=>setMinor(e.target.checked)}/>{labels.minor}</label>
-          {minor && <p>{en?'Use the email of a verified parent account. An administrator can assign the parent role.':'اكتب إيميل حساب ولي أمر متأكّد. المدير يقدر يدي للحساب صلاحية ولي أمر.'}</p>}
-          {minor && <label>{labels.guardian}<input type="email" required name="guardianEmail"/></label>}
+
+
         </>}
         {action==='me' && user && <>
           <label>{labels.avatar}<input name="avatar" required maxLength={16} defaultValue={user.avatar}/></label>
           {!user.minor && <label><input type="checkbox" name="publicProfile" defaultChecked={user.publicProfile}/>{labels.visible}</label>}
         </>}
-        <button className="control" type="submit" disabled={busy}>{labels[action]}</button>
+        {action==='register' && minor && <p role="status">{en?'Under-18 registration requires consent and is currently paused.':'التسجيل للي سنهم أقل من ١٨ سنة محتاج موافقة ومتوقف مؤقتًا.'}</p>}
+        <button className="control" type="submit" disabled={busy || (action==='register' && minor)}>{labels[action]}</button>
       </form>
       {user && <>
-        {user.role==='PARENT' && <a className="control" href="/community#family">{en?'Family controls':'إعدادات العيلة'}</a>}
+
         {['ADMIN','MODERATOR'].includes(user.role) && <a href="/admin">{en?'Administration':'الإدارة'}</a>}
         <button className="control mt-5" disabled={busy} onClick={()=>submit('logout',new FormData())}>{labels.logout}</button>
         <details><summary>{labels.delete}</summary>

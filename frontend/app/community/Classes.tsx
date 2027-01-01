@@ -47,7 +47,7 @@ export default function Classes({en}:{en:boolean}){
   return <>
     <output aria-live="polite">{status}</output>
     <details ref={panel}>
-      <summary>{t('Classes, groups and family','الفصول والمجموعات والعيلة')}</summary>
+      <summary>{t('Classes and groups','الفصول والمجموعات')}</summary>
       <div className="grid md:grid-cols-2 gap-6">
         <form onSubmit={e=>{
           e.preventDefault()
@@ -147,11 +147,11 @@ export default function Classes({en}:{en:boolean}){
           })}>{active.invite?t('Remove','شيل من المجموعة'):t('Leave','سيب المجموعة')}</button>
         </div>)}
       </section>}
-      <h2 id="family">{t('Family controls','إعدادات العيلة')}</h2>
+      {children && <><h2 id="family">{t('Family controls','إعدادات العيلة')}</h2>
       <button className="control" disabled={busy} onClick={()=>run(async()=>{
         setChildren(await request<Child[]>(api+'/children'))
       },'')}>{t('Manage linked accounts','اتحكّم في الحسابات المرتبطة')}</button>
-      {children?.length===0 && <p>{t('To link a child, enter your email as guardian during registration. Sign in with this email to approve the invitation in your inbox.','عشان تربط حساب ابنك، اكتب إيميلك كولي أمر وقت تسجيله. سجّل دخول بنفس الإيميل ووافق من لينك الدعوة اللي وصلك.')}</p>}
+
       {children?.map(child=><section key={[child.id,child.multiplayerAllowed,child.groupsAllowed].join('-')}>
         <h3 dir="auto">{child.name}</h3>
         <form onSubmit={e=>{
@@ -171,6 +171,7 @@ export default function Classes({en}:{en:boolean}){
         <h2>{t('Linked children · correct / attempted','الأولاد المرتبطين بحسابك • الصح من المحاولات')}</h2>
         {!family.length && empty}
         {family.map((child,index)=><p key={index}>{child.name} · {child.subject} · {child.topic} <bdi>{child.correct}/{child.attempts}</bdi></p>)}
+      </>}
       </>}
     </details>
   </>

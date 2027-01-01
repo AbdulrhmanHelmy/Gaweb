@@ -78,7 +78,7 @@ export default function Learn({en}:{en:boolean}){
       {overview?.history.length===0 && t('No attempts yet','لسه مجربتش')}
     </details>
     <section>
-      <h2>{t('AI studio','استوديو الذكاء الاصطناعي')}</h2>
+      <h2 id="generate">{t('AI studio','استوديو الذكاء الاصطناعي')}</h2>
       <form onSubmit={e=>{
         e.preventDefault()
         const body=new FormData(e.currentTarget)

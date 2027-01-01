@@ -16,7 +16,7 @@ export type Item = {
 
 export default function Studio({en}:{en:boolean}){
   const t=(english:string,arabic:string)=>en?english:arabic
-  const names={BANK:t('Question bank','بنك أسئلة'),FOLDER:t('Folder','مجلد'),QUESTION:t('Question','سؤال'),QUIZ:t('Quiz','اختبار'),CURRICULUM:t('Curriculum','المنهج')}
+  const names={BANK:t('Topic','موضوع'),FOLDER:t('Folder','مجلد'),QUESTION:t('Question','سؤال'),QUIZ:t('Quiz','اختبار'),CURRICULUM:t('Curriculum','المنهج')}
   const [items,setItems]=useState<Item[]>([])
   const [nextPage,setNextPage]=useState(0)
   const [more,setMore]=useState(false)
@@ -72,11 +72,11 @@ export default function Studio({en}:{en:boolean}){
   function changeOptions(next:string[]){
     if(editor) setEditor({...editor,data:{...data,options:next}})
   }
-  return <Workspace en={en} title={t('Creator studio','استوديو الأسئلة')}>
+  return <Workspace en={en} title={t('My library','مكتبتي')}>
     <output>{status}</output>
     {editor ? <section>
       <div className="actions">
-        <h2>{names[editor.kind]} · {editor.id || t('New','جديد')}</h2>
+        <h2>{names[editor.kind]} · {editor.id ? editor.title : t('New','جديد')}</h2>
         <button className="control" onClick={()=>setEditor(undefined)}>{t('Back','رجوع')}</button>
       </div>
       <form key={editor.id} onSubmit={e=>{e.preventDefault();save(new FormData(e.currentTarget))}}>
@@ -128,7 +128,7 @@ export default function Studio({en}:{en:boolean}){
         <button className="control" onClick={()=>run(async()=>{await request(api+'/'+editor.id+'/copy','POST');await load();setEditor(undefined)})}>{t('Duplicate','اعمل نسخة')}</button>
         {editor.editable && <button className="control" onClick={()=>run(async()=>setHistory(await request<Item[]>(api+'/'+editor.id+'/versions')))}>{t('Version history','النسخ القديمة')}</button>}
       </div>}
-      {history.map(entry=><details key={entry.version}><summary>{entry.version} · {entry.title}</summary><pre>{JSON.stringify(entry.data,null,2)}</pre></details>)}
+      {history.map(entry=><details key={entry.version}><summary>{entry.version} · {entry.title}</summary><ul>{entry.data.options?.map((option,i)=><li dir="auto" key={i}>{entry.data.answers?.includes(i)?'✓ ':''}{option}</li>)}</ul></details>)}
       {minor===false && editor.editable && editor.id && editor.visibility==='RESTRICTED' && <details><summary>{t('Manage access','إدارة الصلاحيات')}</summary>
         <form onSubmit={e=>{
           e.preventDefault()
@@ -141,6 +141,7 @@ export default function Studio({en}:{en:boolean}){
       </details>}
     </section> : <>
       <div className="actions">
+        <a className="control" href="/learn#generate">{t('Draft questions with AI','حضّر أسئلة بالذكاء الاصطناعي')}</a>
         {kinds.map(kind=><button key={kind} className="control" onClick={()=>edit({kind,title:'',language:en?'en':'ar',published:false,visibility:'PRIVATE',version:0,parentId:null,editable:true,data:{}})}>+ {names[kind]}</button>)}
       </div>
       <details><summary>{t('Import JSON','استورد ملف JSON')}</summary>
@@ -178,8 +179,22 @@ export default function Studio({en}:{en:boolean}){
         <div className="actions">
           {item.editable && <input type="checkbox" aria-label={item.title} checked={selected.includes(item.id!)} onChange={e=>setSelected(e.target.checked?[...selected,item.id!]:selected.filter(id=>id!==item.id))}/>}
           <button className="text-start font-bold" onClick={()=>edit(item)}>{item.title}</button>
+          {item.kind==='BANK' && item.editable && <>
+            <button className="control" onClick={()=>edit({kind:'QUESTION',title:'',language:item.language,
+              published:false,visibility:'PRIVATE',version:0,parentId:item.id!,editable:true,data:{}})}>
+              {t('Add question','ضيف سؤال')}
+            </button>
+            <a className="control" href={'/play?topic='+item.id}>{t('Play topic','العب الموضوع')}</a>
+            {minor===false && <button className="control" disabled={busy || !items.some(q=>q.kind==='QUESTION' && q.parentId===item.id && selected.includes(q.id!))} onClick={()=>run(async()=>{
+              const questions=items.filter(q=>q.kind==='QUESTION' && q.parentId===item.id && selected.includes(q.id!)).map(q=>q.id)
+              if(!questions.length) throw new Error("400")
+              if(!confirm(t('Make the topic and selected questions public?','تنشر الموضوع والأسئلة اللي اخترتها للكل؟'))) return
+              await request('/api/topics/'+item.id+'/publish','POST',{version:item.version,questions})
+              await load()
+            })}>{t('Publish selected questions','انشر الأسئلة المختارة')}</button>}
+          </>}
         </div>
-        <div dir={en?'ltr':'rtl'} className="text-violet-200 mt-2">#{item.id} · {names[item.kind]} · {item.published?t('Published','منشور'):t('Draft','مسودة')} · {item.version}</div>
+        <div dir={en?'ltr':'rtl'} className="text-violet-200 mt-2">{names[item.kind]} · {item.published?t('Published','منشور'):t('Draft','مسودة')} · {item.version}</div>
       </section>)}
       {more && <button className="control" disabled={busy} onClick={()=>run(()=>load(nextPage),'')}>{t('Load more','عرض أكتر')}</button>}
     </>}

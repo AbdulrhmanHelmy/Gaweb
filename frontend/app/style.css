@@ -59,3 +59,59 @@ body{overflow-x:clip}
 .workspace select,.workspace textarea{background:#101022;border:1px solid #817bb0;padding:10px 14px;border-radius:12px;width:100%;min-width:0}
 .workspace input[type=radio]{width:22px;max-width:22px;min-width:22px!important;height:22px;accent-color:var(--primary)}
 .workspace a.control{color:var(--ink)}
+
+:root {
+  --surface: #151922;
+  --glow: #74f5cf;
+  --gutter: clamp(12px, 2vw, 24px);
+  --lift: 0 14px 28px #0006;
+  --snap: 180ms ease-out;
+}
+body:has(.discovery),body:has(.hearts){background:#0b0d13}
+.workspace:has(.discovery){max-width:1220px}
+.playerbar,.shelf{display:flex;flex-wrap:wrap;gap:var(--gutter);margin-block:24px}
+.playerbar{align-items:center;font-size:16px}
+.playerbar strong{font-size:24px}
+.playerbar .online{margin-inline-start:auto;color:var(--glow)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}
+.shelf button{
+  display:flex;flex-direction:column;text-align:start;
+  border:2px solid #2b303b;border-radius:18px;
+  overflow:hidden;background:var(--surface);
+  transition:transform var(--snap),box-shadow var(--snap);
+}
+.shelf button img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.shelf strong{font-size:23px;font-weight:850;padding:12px 14px 0}
+.shelf button span{font-size:16px;color:#c7cedd;padding:2px 14px 18px}
+.shelf button[aria-pressed=true]{border-color:var(--glow);background:#15282a}
+:focus-visible{outline:3px solid #ffe580;outline-offset:4px}
+.hearts{color:#ff758f;font-size:24px}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .shelf button:hover{transform:translateY(-5px);box-shadow:var(--lift)}
+}
+@media(max-width:520px){
+  .shelf{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shelf strong{font-size:18px;padding-inline:9px}
+  .shelf button span{font-size:14px;padding-inline:9px}
+}
+
+.matchHeading{display:flex;align-items:center;gap:16px;margin:24px 0;flex-wrap:wrap}
+.matchHeading img{border-radius:14px}
+.round{--accent:#76eacc;background:#161923!important;border-inline-start:6px solid var(--accent)!important}
+.round[data-mode=SPEED]{--accent:#e4ff65;background:linear-gradient(115deg,#1b363b,#111520)!important}
+.round[data-mode=SURVIVAL],.round[data-mode=ROYALE]{--accent:#ff587a;background:radial-gradient(ellipse at top,#4f1932,#16151f)!important}
+.round[data-mode=RANKED],.round[data-mode=TOURNAMENT]{--accent:#ffc359}
+.round[data-mode=EXAM]{background:#f7f8ff!important;color:#171d30;--accent:#304bd0}
+.round[data-mode=EXAM] label{border-color:#828596}
+.round[data-mode=CARDS]{--accent:#ebb0ff;text-align:center}
+.round h2{font-size:clamp(23px,3vw,36px);line-height:1.55;margin-block:22px}
+.round label:has(:checked){outline:2px solid var(--accent)}
+.round input[type=checkbox]{accent-color:var(--accent)}
+.flip details{background:#2a1f44;border:2px solid var(--accent);min-height:150px;padding:26px}
+.flip summary{cursor:pointer}
+@media(prefers-reduced-motion:no-preference){
+  .flip details[open]{animation:turnCard .34s ease-out}
+  .result{animation:arrive .38s ease-out}
+}
+@keyframes turnCard{from{transform:perspective(800px) rotateY(-86deg)}to{transform:perspective(800px) rotateY(0)}}
+@keyframes arrive{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
