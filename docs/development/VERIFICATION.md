@@ -82,3 +82,9 @@ The phase labels identify scope. Independent components landed in parallel. Appl
 [Implementation and evidence](BACKEND_REFACTOR_01.md) · [HTTP contracts](../architecture/API_CONVENTIONS.md#backend-experience-phase-1) · [V17 model](../architecture/DATA_MODEL.md#v17-navigation-and-archival)
 
 Backend clean verify completed in 53.858 seconds with 47 passing, zero failures, zero errors and one container-only skip. Fresh Flyway V1–V17 and a representative V16 upgrade passed on disposable PostgreSQL. The upgrade preserved a private question's original ID, parent, answers, owner and result. No frontend work or subsequent backend phase is included.
+
+## Phase 2 checkpoint
+
+[Mode acceptance, measured tests and outstanding work](BACKEND_REFACTOR_02.md) · [Chromium evidence](../design/PHASE_02_GALLERY.md) · [Operating contract](../architecture/API_CONVENTIONS.md#game-experience-phase-2) · [Migrations](../architecture/DATA_MODEL.md#phase-2-persistence)
+
+Fresh PostgreSQL 18.7 applied V1–V20 in 0.659 seconds of Flyway execution. The V17 upgrade was also exercised on a separate disposable database. A complete local verify counted 57 tests, 56 passed and one conditional container test skipped. The [web checkpoint workflow](https://github.com/AbdulrhmanHelmy/Gaweb/actions/runs/53146871979) succeeded, including the PostgreSQL service, browser checks, security gates and backup restoration.
