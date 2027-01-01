@@ -113,3 +113,25 @@ test('Curriculum setup uses the selected subject and blocks empty sections',asyn
   await page.locator('#setup button[type=submit]').click()
   expect((await sent).postDataJSON()).toMatchObject({sourceId:200,questions:[],mode:'CLASSIC'})
 })
+
+for(const locale of ['en','ar']){
+  test('Presence clears stale activity and recovers on visibility '+locale,async({page})=>{
+    await page.context().addCookies([{name:'locale',value:locale,url:'http://localhost:3000'}])
+    await page.route('**/api/games/history',route=>route.fulfill({json:[]}))
+    await page.route('**/api/presence/heartbeat',route=>route.fulfill({status:204}))
+    await page.route('**/api/auth/csrf',route=>route.fulfill({json:{token:'test'}}))
+    let failed=true
+    await page.route('**/api/presence/summary',route=>failed ? route.fulfill({status:503}) :
+      route.fulfill({json:{onlineUsers:7,activeMatches:3}}))
+    await page.goto('/play')
+    const activity=page.locator('.online')
+    await expect(activity).toContainText(locale==='en'?'1 online':'1 متصل')
+    const restore=()=>page.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'))})
+    await restore()
+    await expect(activity).toHaveText(locale==='en'?'Activity unavailable':'النشاط مش متاح دلوقتي')
+    failed=false
+    await restore()
+    await expect(activity).toContainText(locale==='en'?'7 online · 3 live matches':'7 متصل · 3 مباراة شغالة')
+  })
+}
+

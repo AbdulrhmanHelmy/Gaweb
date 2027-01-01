@@ -11,7 +11,7 @@ type Room={invite?:string,review?:{title:string,correct:boolean,solutions:string
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 type Home={
   user:{displayName:string,level:number,xp:number,rating:number},
-  platform:{onlineUsers:number,activeMatches:number},
+  platform?:{onlineUsers:number,activeMatches:number},
   games:{id:string,availability:string,nameEn:string,nameAr:string,descriptionEn:string,descriptionAr:string}[],
   resumableSessions:{code:string,mode:string}[],
   ownedTopics:{id:number,title:string,questionCount:number}[]
@@ -55,11 +55,13 @@ export default function Arena({en}:{en:boolean}){
         const platform=await request<Home['platform']>('/api/presence/summary')
         if(active)setHome(previous=>previous && {...previous,platform})
       }catch(error){
+        if(active)setHome(previous=>previous && {...previous,platform:undefined})
         if(active && error instanceof Error && error.message==='401') location.replace('/account')
       }
     }
     const timer=setInterval(refresh,30000)
-    return ()=>{active=false;clearInterval(timer)}
+    document.addEventListener('visibilitychange',refresh)
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
   },[!!home])
   const [offline,setOffline]=useState(false)
   const [room,setRoom]=useState<Room>()
@@ -258,7 +260,7 @@ export default function Arena({en}:{en:boolean}){
           <strong>{home.user.displayName}</strong>
           <span>{t('Level','المستوى')} {home.user.level} · {home.user.xp} {t('XP','خبرة')}</span>
           <span>{t('Rating','التقييم')} {home.user.rating}</span>
-          <span className="online">● {home.platform.onlineUsers} {t('online','متصل')} · {home.platform.activeMatches} {t('live matches','مباراة شغالة')}</span>
+          <span className="online">{home.platform ? <>● {home.platform.onlineUsers} {t('online','متصل')} · {home.platform.activeMatches} {t('live matches','مباراة شغالة')}</> : t('Activity unavailable','النشاط مش متاح دلوقتي')}</span>
         </div>
         {home.resumableSessions?.length>0 && <div className="actions">
           <strong>{t('Continue playing','كمّل لعب')}</strong>
