@@ -9,14 +9,15 @@ type Player={side?:number,player:number,ready:boolean,score:number,turn:number,f
 type Room={invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
-type Home={
-  user:{displayName:string,level:number,xp:number,rating:number},
+import Lobby from './Lobby'
+export type Home={
+  user:{displayName:string,level:number|null,league?:string,globalRank?:number,xp:number,rating:number},
   platform?:{onlineUsers:number,activeMatches:number},
   games:{id:string,availability:string,nameEn:string,nameAr:string,descriptionEn:string,descriptionAr:string}[],
   resumableSessions:{code:string,mode:string}[],
   ownedTopics:{id:number,title:string,questionCount:number}[]
 }
-type Match={code:string,mode:string,score:number,finished:boolean}
+export type Match={code:string,mode:string,score:number,finished:boolean}
 
 export default function Arena({en}:{en:boolean}){
   const t=(english:string,arabic:string)=>en?english:arabic
@@ -68,6 +69,7 @@ export default function Arena({en}:{en:boolean}){
   const [matches,setMatches]=useState<Match[]>([])
   const [invite,setInvite]=useState('')
   const [feedback,setFeedback]=useState('')
+  const [screen,setScreen]=useState('')
   const [mode,setMode]=useState('CLASSIC')
   const {run,busy,status}=useActivity(en)
   const [sound,setSound]=useState(false)
@@ -83,10 +85,10 @@ export default function Arena({en}:{en:boolean}){
     if(selected && !code){
       sessionStorage.removeItem('activeRoom')
       setTopic(selected)
-      document.getElementById("setup")?.scrollIntoView()
+      setScreen('CLASSIC')
     }
     const link=new URLSearchParams(location.search).get('room')
-    if(link){sessionStorage.removeItem('activeRoom');setInvite(link)}
+    if(link){sessionStorage.removeItem('activeRoom');setInvite(link);setScreen('join')}
     const saved=sessionStorage.getItem('activeRoom')
     if(!code && saved && !link) setCode(saved)
     else if(!code) run(async()=>setMatches(await request<Match[]>(api+'/history')),'')
@@ -152,6 +154,7 @@ export default function Arena({en}:{en:boolean}){
     if(id) sessionStorage.setItem('activeRoom',id)
     else sessionStorage.removeItem('activeRoom')
     history.replaceState(null,'','/play')
+    setScreen('')
     setCode(id)
   }
   function action(name:string){
@@ -162,6 +165,14 @@ export default function Arena({en}:{en:boolean}){
   }
   const share=code?location.origin+'/play?room='+code:''
   const points=t('points','نقطة')
+  if(!code && !screen){
+    if(!home)return <output>{status || t('Loading games…','بنحمّل الألعاب…')}</output>
+    return <Lobby {...{home,en,matches,enter,modes}} open={id=>{
+      if(id!=='join')setMode(id)
+      setScreen(id)
+      window.scrollTo(0,0)
+    }}/>
+  }
   return <Workspace en={en} title={t('Play arena','ساحة اللعب')}>
     <output>{status}</output>
     <output aria-live="polite">{offline?t('Room unavailable. Retrying…','مش قادرين نوصل للأوضة. بنحاول تاني…'):feedback}</output>
@@ -255,33 +266,10 @@ export default function Arena({en}:{en:boolean}){
         </section>
       </>}
     </> : <>
-      {home && <div className="discovery">
-        <div className="playerbar">
-          <strong>{home.user.displayName}</strong>
-          <span>{t('Level','المستوى')} {home.user.level} · {home.user.xp} {t('XP','خبرة')}</span>
-          <span>{t('Rating','التقييم')} {home.user.rating}</span>
-          <span className="online">{home.platform ? <>● {home.platform.onlineUsers} {t('online','متصل')} · {home.platform.activeMatches} {t('live matches','مباراة شغالة')}</> : t('Activity unavailable','النشاط مش متاح دلوقتي')}</span>
-        </div>
-        {home.resumableSessions?.length>0 && <div className="actions">
-          <strong>{t('Continue playing','كمّل لعب')}</strong>
-          {home.resumableSessions.map(item=><button key={item.code} className="control" onClick={()=>enter(item.code)}>{modes[item.mode]}</button>)}
-        </div>}
-        <div className="actions">
-          <a className="control" href="/studio">{t('Build a new topic','اعمل موضوع جديد')}</a>
-          <a className="control" href="/rewards">{t('Leaderboard','الترتيب')}</a>
-        </div>
-        <div className="shelf">
-          {home.games.map(game=><button key={game.id} disabled={game.availability==='LOCKED'} aria-pressed={mode===game.id} onClick={()=>{
-            setMode(game.id)
-            document.getElementById('setup')?.scrollIntoView({block:'start'})
-          }}>
-            <img src={'/covers/'+game.id+'.svg'} alt=""/>
-            <strong>{en?game.nameEn:game.nameAr}</strong>
-            <span>{game.availability==='LOCKED'?t('Multiplayer restricted','اللعب الجماعي مقفول'):en?game.descriptionEn:game.descriptionAr}</span>
-          </button>)}
-        </div>
-      </div>}
-      <section id="setup">
+      <button className="control" onClick={()=>{history.replaceState(null,'','/play');setScreen('')}}>{t('Back to games','ارجع للألعاب')}</button>
+      {screen!=='join' ? <section id="setup">
+        <img width="240" alt="" src={'/covers/'+mode+'.svg'}/>
+        <h2>{modes[mode]}</h2>
         <form onSubmit={e=>{
           e.preventDefault()
           const data=new FormData(e.currentTarget)
@@ -289,9 +277,7 @@ export default function Arena({en}:{en:boolean}){
           const seconds=Number(data.get('seconds')??20)
           run(async()=>enter(await request<string>(api,'POST',{mode,questions:[],sourceId,seconds,difficulty:data.get('difficulty')})),'')
         }}>
-          <label>{t('Game mode','طريقة اللعب')}<select value={mode} onChange={e=>setMode(e.target.value)}>
-            {Object.entries(modes).map(([id,label])=><option key={id} disabled={home?.games.some(game=>game.id===id && game.availability==='LOCKED')} value={id}>{label}</option>)}
-          </select></label>
+
           {mode==='BOT' && <label>{t('Opponent difficulty','صعوبة الخصم')}<select name="difficulty" defaultValue="MEDIUM">
             <option value="EASY">{t('Easy','سهل')} · 35%</option>
             <option value="MEDIUM">{t('Medium','متوسط')} · 65%</option>
@@ -322,8 +308,7 @@ export default function Arena({en}:{en:boolean}){
           </fieldset>}
           <button type="submit" disabled={busy || home?.games.some(game=>game.id===mode && game.availability==='LOCKED')} className="control">{mode==='RANKED'?t('Find opponent','دوّر على منافس'):t('Play','العب')}</button>
         </form>
-      </section>
-      <section>
+      </section> : <section>
         <form onSubmit={e=>{
           e.preventDefault()
           const watch=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('name')==='watch'
@@ -341,17 +326,7 @@ export default function Arena({en}:{en:boolean}){
           <button type="submit" className="control" disabled={busy}>{t('Join room','ادخل الأوضة')}</button>
           <button type="submit" name="watch" className="control" disabled={busy}>{t('Watch scores as a spectator','اتفرّج على النقط كمشاهد')}</button>
         </form>
-      </section>
-      <h2>{t('Match history','ماتشاتك')}</h2>
-      {!matches.length && !busy && t('No matches yet','لسه ملعبتش')}
-      {matches.map(match=><section key={match.code}>
-        <div className="actions justify-between">
-          {modes[match.mode]} · {match.score} {points}
-          <button className="control" onClick={()=>enter(match.code)}>{match.finished?t('Results','النتيجة'):t('Resume','كمّل')}</button>
-        </div>
-      </section>)}
+      </section>}
     </>}
   </Workspace>
 }
-
-

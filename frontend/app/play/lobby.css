@@ -1,0 +1,71 @@
+body:has(.lobby){background:#0b0d15}
+.lobby{--panel:#161925;--muted:#adb3cc;--accent:#9378ff;display:grid;grid-template-columns:214px minmax(0,1fr);font-size:16px}
+.lobby aside{background:#11131e;border-inline-end:1px solid #ffffff12;position:sticky;top:0;height:100dvh;padding:22px 16px}
+.lobby .brand,.lobby nav a,.strip,.profile,.stats,.quick button,.recent{display:flex;align-items:center;gap:12px}
+.lobby .brand{font-size:28px;font-weight:900;margin:0 10px 38px}
+.lobby nav a{color:var(--muted);font-weight:650;padding:14px;margin:6px 0;border-radius:12px}
+.lobby nav a[aria-current]{background:#7054ed;color:white}
+.lobby nav a:hover,.strip button:hover{color:white;background:#493e78}
+.hub{min-width:0;width:min(100%,1320px);margin:auto;padding:0 3vw 90px}
+.strip{height:72px;border-bottom:1px solid #ffffff14}
+.strip .brand{display:none}
+.strip button{margin-inline-start:auto;color:var(--muted);padding:10px}
+.lobby button{cursor:pointer;font-weight:700}
+.lobby button:disabled{cursor:default;opacity:.62}
+.online{color:#58e4b1;font-size:14px}
+.profile b{border-radius:50%;background:linear-gradient(130deg,#9b77ff,#5241de);padding:7px;width:38px;text-align:center}
+.profile{max-width:35%;overflow:hidden;white-space:nowrap}
+.stats{padding:16px 0;color:#ced2e6;gap:22px;font-size:14px;flex-wrap:wrap}
+.stats b:first-child{color:#ffcd62}
+.stats button{margin-inline-start:auto;background:#232738;color:white;border-radius:10px;padding:10px 16px}
+.spotlight{isolation:isolate;position:relative;border-radius:24px;overflow:hidden;background:#281955;padding:clamp(24px,3vw,48px)}
+.spotlight img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%;z-index:-2}
+.spotlight:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#170c34ef,transparent 78%);z-index:-1}
+[dir=rtl] .spotlight :is(img),[dir=rtl] .spotlight:before{transform:scaleX(-1)}
+.spotlight b{font-size:13px;color:#ffe091;letter-spacing:.08em}
+.spotlight h1{font-size:clamp(36px,4.5vw,72px);margin:12px 0;font-weight:950}
+.spotlight p{color:#eeeaff}
+.spotlight button{background:#ffc639;color:#20152b;border-radius:12px;margin-top:26px;padding:14px 32px;font-size:18px}
+.quick,.tiles{display:grid;gap:16px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.quick{margin-top:20px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.quick>*{background:var(--panel);border-radius:15px;overflow:hidden;min-height:72px}
+.quick>div{display:grid;place-content:center;color:var(--muted);text-align:center;padding:8px}
+.quick img{width:28%;object-fit:cover;height:80px}
+.lobby i{margin-inline-start:auto;padding-inline-end:18px;color:#c6bcff;font-style:normal}
+.lobby h2{margin:30px 0 14px;font-size:24px}
+.tiles button,.recent{border-radius:15px;text-align:start;background:var(--panel);overflow:hidden;padding-bottom:16px}
+.tiles img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.tiles strong{display:block;margin:12px 14px 4px;font-size:19px}
+.tiles button div{color:var(--muted);font-size:14px;padding-inline:14px}
+.lobby .recent{padding:14px;width:100%;margin-bottom:8px}
+@media(prefers-reduced-motion:no-preference){
+ .lobby button{transition:transform .2s,filter .2s}
+ .lobby button:enabled:hover{transform:translateY(-4px);filter:brightness(1.18)}
+}
+@media(max-width:1050px){
+ .lobby{display:block}
+ .lobby aside{position:fixed;inset:auto 0 0;height:auto;z-index:5;padding:0;border-top:1px solid #ffffff22}
+ .lobby nav{display:flex;justify-content:space-evenly}
+ .lobby nav a{flex-direction:column;font-size:12px;gap:4px;padding:8px 4px;flex:1}
+ .lobby nav a[aria-current]{background:none;color:#ae99ff}
+ .lobby aside .brand{display:none}
+ .strip .brand{display:flex;margin:0;font-size:21px;gap:6px}
+ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:650px){
+ .strip{height:62px;font-size:13px;gap:6px}
+ .strip .online{position:absolute;top:65px;font-size:11px}
+ .stats{padding:30px 0 10px;font-size:12px;gap:8px}
+ .stats button{padding:9px}
+ .tiles,.quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .quick{grid-template-columns:1fr}
+ .quick img{height:58px}
+ .quick>*{min-height:58px;font-size:14px}
+ .spotlight{padding:20px 16px}
+ .spotlight img{object-position:69% center}
+ .spotlight h1{font-size:30px;max-width:60%}
+ .spotlight p{font-size:14px;max-width:55%}
+ .spotlight button{margin-top:18px;font-size:16px;padding:12px 20px}
+ .tiles strong{font-size:16px}
+ .lobby h2{font-size:21px;margin-top:22px}
+}

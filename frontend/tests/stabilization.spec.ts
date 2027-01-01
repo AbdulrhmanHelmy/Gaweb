@@ -28,9 +28,9 @@ const code='11111111-1111-1111-1111-111111111111'
 test.beforeEach(async({page})=>{
   await page.route('**/api/dashboard',route=>route.fulfill({json:{
     user:{displayName:'Player',level:1,xp:0,rating:1000},
-    platform:{onlineUsers:1,activeMatches:0},ownedTopics:[],games:[]
+    platform:{onlineUsers:1,activeMatches:0},ownedTopics:[],games:['RANKED','CLASSIC'].map(id=>({id,nameEn:id,availability:'AVAILABLE'}))
   }}))
-  await page.context().addCookies([{name:'locale',value:'en',url:'http://localhost:3000'}])
+  await page.context().addCookies([{name:'locale',value:'en',url:'http://localhost'}])
   await page.route('**/api/auth/csrf',route=>route.fulfill({json:{token:'test'}}))
 })
 
@@ -51,6 +51,7 @@ test('Watch a room, reload and recover the read-only score view',async({page})=>
   await expect(page.getByRole('button',{name:/Lock answer|Cancel game|Ready|Start match|Rematch/})).toHaveCount(0)
   await page.getByRole('button',{name:'Back to games'}).click()
   await page.reload()
+  await page.getByRole('button',{name:/Join room/}).click()
   await expect(page.getByRole('button',{name:/Watch/})).toBeVisible()
 })
 
@@ -62,7 +63,7 @@ test('Ranked request excludes creator IDs and resumes a timed question',async({p
     title:'Private prompt',options:['First','Second']
   }}))
   await page.goto('/play')
-  await page.locator('select').first().selectOption('RANKED')
+  await page.locator('[data-game=RANKED]').click()
   const sent=page.waitForRequest('**/api/games')
   await page.getByRole('button',{name:'Find opponent'}).click()
   expect((await sent).postDataJSON()).toMatchObject({questions:[],mode:'RANKED',seconds:20})
@@ -101,7 +102,8 @@ test('Curriculum setup uses the selected subject and blocks empty sections',asyn
     mode:'CLASSIC',players:[],turn:0,total:4,countdown:1,remaining:30,finished:false
   }}))
   await page.goto('/play')
-  await page.locator('#setup select').nth(1).selectOption('CURRICULUM')
+  await page.locator('[data-game=CLASSIC]').click()
+  await page.locator('#setup select').first().selectOption('CURRICULUM')
   const next=page.getByRole('combobox',{name:'Next level'})
   await next.selectOption('102')
   await expect(page.locator('select[name=sourceId]')).toHaveValue('')
@@ -116,7 +118,7 @@ test('Curriculum setup uses the selected subject and blocks empty sections',asyn
 
 for(const locale of ['en','ar']){
   test('Presence clears stale activity and recovers on visibility '+locale,async({page})=>{
-    await page.context().addCookies([{name:'locale',value:locale,url:'http://localhost:3000'}])
+    await page.context().addCookies([{name:'locale',value:locale,url:'http://localhost'}])
     await page.route('**/api/games/history',route=>route.fulfill({json:[]}))
     await page.route('**/api/presence/heartbeat',route=>route.fulfill({status:204}))
     await page.route('**/api/auth/csrf',route=>route.fulfill({json:{token:'test'}}))
@@ -134,4 +136,3 @@ for(const locale of ['en','ar']){
     await expect(activity).toContainText(locale==='en'?'7 online · 3 live matches':'7 متصل · 3 مباراة شغالة')
   })
 }
-
