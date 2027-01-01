@@ -139,6 +139,49 @@ class ArenaTest {
     }
 
     @Test
+    void wideningMatchesExistingTicketsAndRecoversGuest() {
+        seedCompetition(10);
+        var first=player();
+        var second=player();
+        var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        var code=arena.create(rules,first);
+        db.update("update gaweb.games set entry_rating=1200 where code=?",code);
+        var ticket=arena.create(rules,second);
+        assertNotEquals(code,ticket);
+        db.update("update gaweb.games set queued_at=now()-interval '31 seconds' where code in (?,?)",code,ticket);
+        arena.expandQueue();
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.players where game in (?,?) and ready",Integer.class,code,ticket));
+        assertTrue(arena.view(code,first).containsKey("pairedCode") || arena.view(ticket,second).containsKey("pairedCode"));
+    }
+
+    @Test
+    void cancelledRankedTicketCannotBeReused() {
+        seedCompetition(10);
+        var user=player();
+        var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
+        var code=arena.create(rules,user);
+        arena.lobby(code,"cancel",user);
+        assertNotEquals(code,arena.create(rules,player()));
+    }
+
+    @Test
+    void inviteMembershipAndLeave() {
+        var host=player();
+        var guest=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(4L)),host);
+        String token=(String)arena.view(code,host).get("invite");
+        assertTrue(token.matches("[A-F0-9]{12}"));
+        assertEquals(code,arena.byInvite(token,"join",guest));
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"unready",guest);
+        assertEquals(false,arena.view(code,guest).get("ready"));
+        arena.lobby(code,"leave",guest);
+        assertThrows(ResponseStatusException.class,()->arena.view(code,guest));
+        arena.lobby(code,"leave",host);
+        assertThrows(ResponseStatusException.class,()->arena.view(code,host));
+    }
+
+    @Test
     void rankedPairUsesPrivateSnapshot() {
         seedCompetition(10);
         var first=player();
@@ -146,10 +189,8 @@ class ArenaTest {
         var rules=new Arena.Rules(Arena.Mode.RANKED,30,List.of(4L));
         var code=arena.create(rules,first);
         assertEquals(code,arena.create(rules,second));
-        arena.lobby(code,"ready",first);
-        arena.lobby(code,"ready",second);
-        arena.lobby(code,"start",first);
-        db.update("update gaweb.games set starts=now()-interval '4 seconds' where code=?",code);
+        assertTrue(arena.view(code,first).containsKey("countdown"));
+        beginRound(code);
         var view=arena.view(code,first);
         assertTrue(view.containsKey("options"));
         assertFalse(view.containsKey("answers"));
@@ -243,7 +284,8 @@ class ArenaTest {
         beginRound(code);
         var bracket=(long[][])arena.view(code,host).get("bracket");
         var byId=new HashMap<Long,Principal>();
-        for(var user:entrants) byId.put(Long.valueOf(user.getName()),user);
+        var ordered=entrants.stream().sorted(Comparator.comparingLong(u->Long.parseLong(u.getName()))).toList();
+        for(var user:ordered) byId.put((long)byId.size()+1,user);
         var first=byId.get(bracket[0][0]);
         var second=byId.get(bracket[0][1]);
         var bye=byId.get(bracket[0][2]);
@@ -255,7 +297,7 @@ class ArenaTest {
         assertThrows(ResponseStatusException.class,()->arena.answer(code,first,new Arena.Answer(1,Set.of(1))));
         arena.answer(code,second,new Arena.Answer(1,Set.of(1)));
         arena.answer(code,bye,new Arena.Answer(1,Set.of(0)));
-        assertEquals(Long.valueOf(second.getName()),arena.view(code,host).get("champion"));
+        assertEquals(bracket[0][1],arena.view(code,host).get("champion"));
         assertEquals(3,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
     }
 

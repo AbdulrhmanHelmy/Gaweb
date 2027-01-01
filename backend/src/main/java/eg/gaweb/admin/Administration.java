@@ -33,7 +33,7 @@ public class Administration {
     record PrivateQuestion(@NotBlank @Size(max=500) String title,
         @NotNull @Size(min=2,max=10) List<@NotBlank @Size(max=200) String> options,
         @NotEmpty @Size(max=10) List<@NotNull @Min(0) Integer> answers,
-        @NotNull @Pattern(regexp="[A-Z]{1,40}") String subject) {}
+        @NotNull @Pattern(regexp="[A-Z]{1,40}") String subject, @Positive Long scopeId) {}
 
     @PostMapping("/ranked")
     @Transactional
@@ -42,11 +42,14 @@ public class Administration {
         if(new HashSet<>(question.options).size()!=question.options.size()
             || new HashSet<>(question.answers).size()!=question.answers.size()
             || Collections.max(question.answers)>=question.options.size()) throw new ResponseStatusException(BAD_REQUEST);
+        if(question.scopeId()!=null && !db.queryForObject("""
+            select exists(select from gaweb.content where id=? and kind='CURRICULUM' and gaweb.visible(id,null,false))
+            """,Boolean.class,question.scopeId())) throw new ResponseStatusException(BAD_REQUEST);
         String payload=new tools.jackson.databind.ObjectMapper().writeValueAsString(question);
         Integer id=db.queryForObject("""
-            insert into gaweb.competition_pool(payload,subject)
-            values(?::jsonb,?) returning id
-            """,Integer.class,payload,question.subject);
+            insert into gaweb.competition_pool(payload,subject,scope_id)
+            values(?::jsonb,?,?) returning id
+            """,Integer.class,payload,question.subject,question.scopeId());
         db.update("insert into gaweb.audit_log(actor,operation,target) values (?,'RANKED',?)",admin,id.toString());
     }
 

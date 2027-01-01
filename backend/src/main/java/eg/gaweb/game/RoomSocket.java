@@ -73,8 +73,7 @@ public class RoomSocket extends TextWebSocketHandler implements WebSocketConfigu
             """);
         db.update("""
             delete from gaweb.games where code in (select code from gaweb.games
-                where expires<now() or cancelled or (mode='RANKED' and starts is null
-                and expires<now()+interval '55 minutes') limit 50 for update skip locked)
+                where expires<now() or (cancelled and paired_code is null) limit 50 for update skip locked)
             """);
         if(sessions.isEmpty()) return;
         var snapshot=Map.copyOf(sessions);
