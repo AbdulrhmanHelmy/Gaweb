@@ -6,7 +6,7 @@ import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
 type Player={placement?:number,knockout_outcome?:string,royale_outcome?:string,host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
-type Room={pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+type Room={questions?:{title:string,options:string[],choices:number[],marked:boolean,math?:string,image?:string,solutions?:string[],correct?:boolean,explanation?:string}[],answered?:number,unanswered?:number,duration?:number,incorrect?:number,pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],outcome?:"WON"|"DRAWN"|"ELIMINATED",draw?:boolean,champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 import Lobby from './Lobby'
@@ -28,6 +28,7 @@ export default function Arena({en}:{en:boolean}){
     DAILY:t('Daily challenge','تحدي النهارده'),TOURNAMENT:t('Tournament','بطولة'),ADVENTURE:t('Adventure','مغامرة'),
     CARDS:t('Flashcards','كروت مراجعة'),EXAM:t('Exam','امتحان'),ASYNC:t('Async challenge','تحدي في وقتك')
   }
+  const [index,setIndex]=useState(0)
   const [code,setCode]=useState('')
   const [home,setHome]=useState<Home>()
   useEffect(()=>{
@@ -141,6 +142,7 @@ export default function Arena({en}:{en:boolean}){
     return ()=>{live=false;clearInterval(timer);clearTimeout(retry);window.removeEventListener('online',poll);socket.close()}
   },[code,busy,allDone,sound])
   function enter(id:string){
+    setIndex(0)
     setRoom(undefined)
     setFeedback('')
     setOffline(false)
@@ -173,6 +175,44 @@ export default function Arena({en}:{en:boolean}){
       history.pushState(null,'','/play')
       setScreen('')
     }}/>
+  }
+  if(room?.questions){
+    const items=room.questions
+    const q=items[index]
+    const save=(choices:number[],marked=q.marked)=>run(async()=>{
+      update(await request<Room>(path,'POST',{turn:index,choices,marked}))
+    },'')
+    return <Workspace en={en} title={modes.EXAM}>
+      <section key={code}>
+        <button className="control" onClick={()=>enter('')}>{t('Back to games','ارجع للألعاب')}</button>
+        <p>{t('Answered','جاوبت')} {room.answered} / {items.length} · {t('Unanswered','من غير إجابة')} {room.unanswered}
+          {room.remaining!==undefined && !room.finished && <> · {room.remaining} {t('seconds left','ثانية باقية')}</>}</p>
+        {room.finished && <p>{t('Score','النتيجة')} {room.myScore} · {t('Correct','صح')} {room.hits} · {t('Incorrect','غلط')} {room.incorrect} · {t('Accuracy','الدقة')} {room.accuracy?.toFixed(1)}% · {room.duration} {t('seconds','ثانية')}</p>}
+        <nav>{items.map((item,i)=><button className="control" key={i} aria-current={index===i?'step':undefined} onClick={()=>setIndex(i)}>
+          {i+1} {item.choices.length?'✓':'○'} {item.marked?'⚑':''}
+        </button>)}</nav>
+        <h2>{index+1}. {q.title}</h2>
+        <QuestionMedia data={q} en={en}/>
+        {q.options.map((option,i)=><label className="control" key={i}>
+          <input type="checkbox" checked={q.choices.includes(i)} disabled={busy||room.finished}
+            onChange={e=>save(e.target.checked?[...q.choices,i]:q.choices.filter(n=>n!==i))}/>{option}
+        </label>)}
+        {room.finished?<div>
+          <strong>{!q.choices.length?t('Unanswered','من غير إجابة'):q.correct?t('Correct','صح'):t('Incorrect','غلط')}</strong>
+          <p>{t('Solution','الحل')} · {q.solutions?.join(' · ')}</p><p>{q.explanation}</p>
+        </div>:<>
+          <button className="control" disabled={busy} onClick={()=>save([])}>{t('Clear answer','امسح الإجابة')}</button>
+          <button className="control" disabled={busy} onClick={()=>save(q.choices,!q.marked)}>{q.marked?t('Remove flag','شيل العلامة'):t('Mark for review','علّم للمراجعة')}</button>
+        </>}
+        <button className="control" disabled={!index} onClick={()=>setIndex(index-1)}>{t('Previous','السابق')}</button>
+        <button className="control" disabled={index+1===items.length} onClick={()=>setIndex(index+1)}>{t('Next','التالي')}</button>
+        {!room.finished && <details><summary>{t('Review before submission','راجع قبل التسليم')}</summary>
+          {items.map((item,i)=><button className="control" key={i} onClick={()=>setIndex(i)}>{i+1} {item.marked?'⚑':''} {item.choices.map(n=>item.options[n]).join(' · ')||t('Unanswered','من غير إجابة')}</button>)}
+          <button className="control" disabled={busy} onClick={()=>run(async()=>update(await request<Room>(path+'/submit','POST')),'')}>{t('Submit exam','سلّم الامتحان')}</button>
+        </details>}
+        <output>{status}</output>
+      </section>
+    </Workspace>
   }
   return <Workspace en={en} title={t('Play arena','ساحة اللعب')}>
     <output>{status}</output>

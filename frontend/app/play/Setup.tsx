@@ -6,7 +6,7 @@ import './setup.css'
 type Row={id:number,title?:string,nameEn?:string,nameAr?:string,hasChildren?:boolean,type?:string}
 type State={
  step:number,query?:string,scope?:string,path:Row[],page:number,sourceId?:number,label?:string,
- count?:number,seconds:number,questionDifficulty?:string,language?:string,difficulty?:string,playerLimit?:number
+ untimed?:boolean,count?:number,seconds:number,questionDifficulty?:string,language?:string,difficulty?:string,playerLimit?:number
 }
 
 function initial():State{
@@ -22,7 +22,7 @@ export default function Setup({game,en,title,enter,exit}:{
  const ranked=mode==='RANKED', automatic=ranked || mode==='DAILY'
  const group=['TEAM','TOURNAMENT','ROOM','ASYNC','ROYALE'].includes(mode)
  const multi=group || mode==='FRIENDLY' || ranked
- const total=mode==='SPEED'||mode==='ADVENTURE'
+ const total=mode==='EXAM'||mode==='SPEED'||mode==='ADVENTURE'
  const [state,set]=useState<State>(initial)
  const {step,scope,path,page,sourceId,questionDifficulty,language,seconds}=state
  const [busy,setBusy]=useState(false)
@@ -119,7 +119,7 @@ export default function Setup({game,en,title,enter,exit}:{
    setBusy(true)
    const config=automatic?{mode,sourceId:ranked?sourceId:undefined,seconds:ranked?20:30}:{...filters,count,seconds,
      difficulty:mode==='BOT'?state.difficulty??'MEDIUM':undefined,playerLimit:group?limit:undefined}
-   try{enter(await request<string>('/api/games','POST',{...config,questions:[]}))}
+   try{enter(await request<string>('/api/games'+(mode==='EXAM' && state.untimed?'?untimed=true':''),'POST',{...config,questions:[]}))}
    catch(e){
      setBusy(false)
      setError(e instanceof Error && e.message==='422'?t('Too few matching questions. Reduce the count or change filters.','الأسئلة المطابقة مش كفاية. قلّل العدد أو غيّر الفلاتر.'):t('Unable to start. Check access and settings.','مش قادرين نبدأ. راجع الصلاحيات والإعدادات.'))
@@ -173,7 +173,8 @@ export default function Setup({game,en,title,enter,exit}:{
       {automatic?<p>{count} × {ranked?20:30} {t('seconds','ثانية')}</p>:<>
         <label>{t('Questions','عدد الأسئلة')}
           <input type="number" min={1} max={30} value={state.count??(count||'')} onChange={e=>change({count:Number(e.target.value)})}/></label>
-        {mode!=='CARDS' && <label>{clock}<input type="number" min={5} max={120} value={seconds} onChange={e=>change({seconds:Number(e.target.value)})}/></label>}
+        {mode==='EXAM' && <label><input type="checkbox" checked={!!state.untimed} onChange={e=>change({untimed:e.target.checked})}/>{t('Untimed','من غير وقت')}</label>}
+        {mode!=='CARDS' && !(mode==='EXAM' && state.untimed) && <label>{clock}<input type="number" min={5} max={120} value={seconds} onChange={e=>change({seconds:Number(e.target.value)})}/></label>}
         {group && <label>{t('Player limit','أقصى عدد لاعبين')}<input type="number" min={2} max={32} value={limit} onChange={e=>change({playerLimit:Number(e.target.value)})}/></label>}
         {mode==='BOT' && <label>{t('Bot difficulty','صعوبة الكمبيوتر')}<select value={state.difficulty??'MEDIUM'} onChange={e=>change({difficulty:e.target.value})}>{levels.map((v,i)=><option key={v} value={v}>{names[i]} · {[35,65,90][i]}%</option>)}</select></label>}
         <details><summary>{t('Filter questions','فلتر الأسئلة')}</summary>

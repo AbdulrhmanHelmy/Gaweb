@@ -100,9 +100,41 @@ class ArenaTest {
         assertFalse(arena.answer(code,user,new Arena.Answer(0,Set.of(1))).containsKey("correct"));
         assertFalse(arena.view(code,user).containsKey("review"));
         arena.answer(code,user,new Arena.Answer(1,Set.of(1)));
-        var summary=arena.view(code,user);
+        var summary=arena.submit(code,user);
         assertEquals(2,((List<?>)summary.get("review")).size());
         assertEquals(100,summary.get("myScore"));
+    }
+
+    @Test
+    void draftsArePrivateEditableAndFinalizedOnce() {
+        var user=player();
+        var other=player();
+        var code=arena.launch(new Arena.Rules(Arena.Mode.EXAM,60,List.of(4L,5L)),user,true);
+        arena.answer(code,user,new Arena.Answer(1,Set.of(0),true));
+        arena.answer(code,user,new Arena.Answer(1,Set.of(1),false));
+        arena.answer(code,user,new Arena.Answer(0,Set.of(1)));
+        arena.answer(code,user,new Arena.Answer(0,Set.of(),true));
+        var saved=arena.view(code,user);
+        assertEquals(1,saved.get("answered"));
+        assertFalse(saved.containsKey("remaining"));
+        assertFalse(saved.toString().contains("solutions"));
+        assertTrue(saved.toString().contains("marked=true"));
+        assertThrows(ResponseStatusException.class,()->arena.view(code,other));
+        assertThrows(ResponseStatusException.class,()->arena.submit(code,other));
+        assertEquals(1,arena.submit(code,user).get("unanswered"));
+        assertEquals(1,arena.submit(code,user).get("unanswered"));
+        assertThrows(ResponseStatusException.class,()->arena.answer(code,user,new Arena.Answer(0,Set.of(1))));
+        assertEquals(1,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+    }
+
+    @Test
+    void deadlineWorkerSubmitsWithoutViewing() {
+        var user=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.EXAM,60,List.of(4L)),user);
+        arena.answer(code,user,new Arena.Answer(0,Set.of(1)));
+        db.update("update gaweb.exams set deadline=now()-interval '1 second' where game=?",code);
+        arena.advanceRounds();
+        assertEquals(100,db.queryForObject("select score from gaweb.results where game=?",Integer.class,code));
     }
 
     @Test

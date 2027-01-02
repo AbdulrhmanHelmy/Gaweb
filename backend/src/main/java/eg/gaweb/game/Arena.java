@@ -49,10 +49,13 @@ public class Arena {
             this(mode,seconds,questions,Difficulty.MEDIUM);
         }
     }
-    record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices) {}
-    record Round(String title, List<String> options, Set<Integer> answers, String math, String image, String subject) {}
+    record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices, boolean marked) {
+        Answer(int turn,Set<Integer> choices) { this(turn,choices,false); }
+    }
+    record Round(String title, List<String> options, Set<Integer> answers, String math, String image, String subject, String explanation) {}
 
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Autowired Exams exams;
     private final Map<Long,Window> invites=new HashMap<>();
     private record Window(Instant until,int attempts) {}
 
@@ -159,11 +162,18 @@ public class Arena {
     }
 
     @PostMapping
+    public UUID launch(@Valid @RequestBody Rules rules,Principal user,@RequestParam(defaultValue="false") boolean untimed) {
+        check(!untimed || rules.mode()==Mode.EXAM);
+        UUID code=create(rules,user);
+        if(untimed) db.update("update gaweb.exams set deadline=null where game=?",code);
+        return code;
+    }
+
     public UUID create(@Valid @RequestBody Rules rules, Principal user) {
         long player=Long.parseLong(user.getName());
-        db.update("delete from gaweb.games where code in (select code from gaweb.games where expires<now() limit 50)");
+        db.update("delete from gaweb.games where code in (select code from gaweb.games where expires<now() and mode<>'EXAM' limit 50)");
         db.queryForObject("select id from gaweb.accounts where id=? for update", Long.class,player);
-        check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now()",Integer.class,player)<20);
+        check(db.queryForObject("select count(*) from gaweb.games where host=? and expires>now() and (mode<>'EXAM' or exists(select from gaweb.exams where game=code and submitted is null))",Integer.class,player)<20);
         Mode mode=rules.mode();
         check(rules.seconds()>=5 && rules.seconds()<=120);
         if(rules.count()!=null) check(rules.count()>=1 && rules.count()<=30);
@@ -232,7 +242,7 @@ public class Arena {
             for(long id:questions) {
                 var rows=db.query("""
                     select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
-                        'math',data->'math','image',data->'image')::text
+                        'explanation',data->'explanation','math',data->'math','image',data->'image')::text
                     from gaweb.content where id=? and kind='QUESTION' and (published and approved and gaweb.visible(id,null,false) or ? and gaweb.visible(id,?,true))
                     """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),id,privateDeck || rules.sourceId()!=null && !mode.lobby() && mode!=Mode.ASYNC,user.getName());
                 if(privateDeck) check(db.queryForObject(
@@ -273,11 +283,13 @@ public class Arena {
             db.update("update gaweb.games set expires=now()+interval '7 days' where code=?",code);
         }
         if (!mode.lobby()) startClock(code);
+        if(mode==Mode.EXAM) exams.open(code);
         return code;
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay=3000)
     public void advanceRounds() {
+        exams.expire();
         var clocks=db.queryForList("""
             select g.code,p.player from gaweb.games g join gaweb.players p on p.game=g.code
             where g.mode in ('RANKED','FRIENDLY','TEAM','ROOM','ROYALE','ASYNC')
@@ -420,7 +432,7 @@ public class Arena {
         var result=db.queryForList("""
             select host,mode,private_deck,invite,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
                 knockout_turn,knockout_start,knockout_draw,bracket::text as tree from gaweb.games
-            where code=? and expires>now() and not cancelled for update
+            where code=? and (expires>now() or mode='EXAM') and not cancelled for update
             """,code);
         if(result.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         return result.getFirst();
@@ -537,10 +549,15 @@ public class Arena {
         return create(rules,user);
     }
 
+    @PostMapping("/{code}/submit")
+    public Map<String,Object> submit(@PathVariable UUID code,Principal user) {
+        return exams.read(code,Long.parseLong(user.getName()),null,true);
+    }
+
     @GetMapping("/history")
     public List<Map<String,Object>> history(Principal user) {
         return db.queryForList("""
-            select code,mode,score,finished from gaweb.players join gaweb.games on game=code
+            select code,mode,case when mode='EXAM' and not finished then 0 else score end score,finished from gaweb.players join gaweb.games on game=code
             where player=? and not cancelled order by expires desc limit 50
             """,Long.parseLong(user.getName()));
     }
@@ -573,6 +590,7 @@ public class Arena {
     private Map<String,Object> state(UUID code,long player,Answer answer,boolean deadline) {
         var game=lock(code);
         Mode mode=Mode.valueOf((String)game.get("mode"));
+        if(mode==Mode.EXAM && exams.exists(code)) return exams.read(code,player,answer,false);
         if(!deadline && (mode.lobby() || mode==Mode.ASYNC)) eligible(player);
         boolean spectator=!db.queryForObject("select exists(select from gaweb.players where game=? and player=?)",Boolean.class,code,player);
         if(spectator) {
