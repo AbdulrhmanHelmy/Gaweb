@@ -142,10 +142,10 @@ export default function Setup({game,en,title,enter,exit}:{
     </>}
     {step===1 && <>
       <h2>{steps[1]}</h2>
-      {automatic?<><strong>{fixed}</strong>
-        {ranked && <label>{t('Curriculum ID (empty for general knowledge)','رقم المنهج (سيبه فاضي للثقافة العامة)')}<input type="number" min="1" value={sourceId??''} onChange={e=>change({sourceId:Number(e.target.value)||undefined})}/></label>}</>:!scope?<div className="choices">
+      {mode==='DAILY'?<strong>{fixed}</strong>:!scope?<div className="choices">
+
         {mode==='FRIENDLY' && <button onClick={()=>change({scope:'MINE',sourceId:undefined,page:0,path:[]},true)}>{t('Private bank · adults only, share questions with one guest','بنك خاص · للكبار بس، شارك الأسئلة مع ضيف واحد')}</button>}
-        {sources.map(([id,icon,name])=><button key={id} data-source={id} onClick={()=>{
+        {sources.filter(([id])=>!ranked || ['GENERAL','CURRICULUM'].includes(id)).map(([id,icon,name])=><button key={id} data-source={id} onClick={()=>{
           change({query:'',scope:id,sourceId:undefined,label:name,page:0,path:[],count:undefined},true)
         }}><span>{icon}</span>{name}</button>)}
       </div>:<>
@@ -162,9 +162,9 @@ export default function Setup({game,en,title,enter,exit}:{
           {rows?.length===(curriculum?50:20) && <button onClick={()=>change({page:page+1})}>{t('More','المزيد')}</button>}
         </>}
       </>}
-      {(automatic || sourceId || scope==='GENERAL') && <>
+      {(mode==='DAILY' || sourceId || scope==='GENERAL') && <>
         <p>{path.map(label).join(' / ') || state.label}</p>{amount}
-        <button className="go" disabled={available===undefined || !automatic && !available || curriculum && (parent?.type? !['SUBJECT','UNIT','LESSON','TOPIC'].includes(parent.type):path.length<3)} onClick={()=>change({step:2,count:automatic?undefined:state.count??Math.min(10,available??0)},true)}>{t('Configure match','ظبط الماتش')}</button>
+        <button className="go" disabled={available===undefined || ranked && available<10 || !automatic && !available || curriculum && (parent?.type? !['SUBJECT','UNIT','LESSON','TOPIC'].includes(parent.type):path.length<3)} onClick={()=>change({step:2,count:automatic?undefined:state.count??Math.min(10,available??0)},true)}>{t('Configure match','ظبط الماتش')}</button>
       </>}
     </>}
     {step===2 && <>

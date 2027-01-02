@@ -78,6 +78,31 @@ net
     baseURL: 'http://localhost:3000/api/',
   })
   const guest = await setup(other)
+  if (process.env.GAWEB_TEST_CURRICULUM === '1') {
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(10000)
+    await page.goto('http://localhost:3000/play')
+    await page.locator('[data-game=RANKED]').click()
+    await page.locator('#setup .go').click()
+    await page.locator('[data-source=CURRICULUM]').click()
+    const configure = page.locator('#setup .go')
+    for (const [depth,count] of [10,10,10,9,9].entries()) {
+      const row = page.locator('#setup .choices button').filter({hasText:new RegExp('\\b'+count+' questions')}).first()
+      await row.click()
+      await page.locator('#setup [aria-live]').filter({hasText:count+' playable'}).waitFor()
+      assert.equal(await configure.isEnabled(),depth===2)
+    }
+    assert.equal((await host('games/pool?mode=RANKED&sourceId=9007199254740991')).available,0)
+    await assert.rejects(host('games',{mode:'RANKED',seconds:20,questions:[],sourceId:203}))
+    await assert.rejects(host('games',{mode:'RANKED',seconds:20,questions:[],sourceId:9007199254740991}))
+    await page.goto('http://localhost:3000/play')
+    await page.locator('[data-game=RANKED]').click()
+    await configure.click()
+    await page.locator('[data-source=GENERAL]').click()
+    await configure.click()
+    await page.locator('#setup [aria-live]').filter({hasText:'10 playable'}).waitFor()
+    await page.close()
+  }
   if (process.env.SETUP_SHOTS) {
     const page = await ctx.newPage()
     page.setDefaultTimeout(8000)
@@ -98,7 +123,7 @@ net
           await capture('details')
           await page.locator('#setup .go').click()
           await capture('content')
-          if (mode !== 'RANKED') await page.locator('[data-source=GENERAL]').click()
+          await page.locator('[data-source=GENERAL]').click()
           await page.locator('#setup .go').click()
           await page.locator('#setup [aria-live]').filter({hasText:/[0-9]/}).waitFor()
           await capture('settings')

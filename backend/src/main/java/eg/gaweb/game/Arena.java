@@ -108,8 +108,18 @@ public class Arena {
     @GetMapping("/counts")
     public Map<Long,Integer> counts(Principal actor,@RequestParam Mode mode,
             @RequestParam @Size(min=1,max=50) List<@Positive Long> roots) {
-        check(mode!=Mode.RANKED && mode!=Mode.DAILY);
+        check(mode!=Mode.DAILY);
         if(mode.lobby() || mode==Mode.ASYNC) eligible(Long.parseLong(actor.getName()));
+        if(mode==Mode.RANKED) {
+            Map<Long,Integer> totals=new LinkedHashMap<>();
+            db.query("""
+                select root, (select count(*) from gaweb.competitive_ids(root)) as available
+                from unnest(?::bigint[]) as scopes(root)
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    totals.put(row.getLong("root"),row.getInt("available"));
+                }, (Object) roots.toArray(Long[]::new));
+            return totals;
+        }
         return selection.counts(actor.getName(),roots,mode.lobby() || mode==Mode.ASYNC);
     }
 

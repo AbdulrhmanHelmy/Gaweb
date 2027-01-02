@@ -187,6 +187,9 @@ class ArenaTest {
         var user=player();
         var general=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
         var school=new Arena.Rules(Arena.Mode.RANKED,20,List.of(),null,1L);
+        assertEquals(10,arena.pool(user,Arena.Mode.RANKED,null,null,null).get("available"));
+        assertEquals(10,arena.counts(user,Arena.Mode.RANKED,List.of(1L,Long.MAX_VALUE)).get(1L));
+        assertEquals(0,arena.pool(user,Arena.Mode.RANKED,Long.MAX_VALUE,null,null).get("available"));
         var code=arena.create(school,user);
         assertNotEquals(code,arena.create(general,player()));
         assertEquals(code,arena.create(school,player()));

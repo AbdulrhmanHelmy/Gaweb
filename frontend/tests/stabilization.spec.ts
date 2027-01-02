@@ -66,6 +66,7 @@ test('Ranked request excludes creator IDs and resumes a timed question',async({p
   await page.goto('/play')
   await page.locator('[data-game=RANKED]').click()
   await page.locator('#setup .go').click()
+  await page.locator('[data-source=GENERAL]').click()
   await page.locator('#setup .go').click()
   const sent=page.waitForRequest('**/api/games')
   await page.getByRole('button',{name:'Find opponent'}).click()
@@ -174,8 +175,8 @@ test('All fifteen covers lead to mode-specific settings on mobile',async({page})
     await expect(page).toHaveURL(/game=/)
     await expect(page.locator('#setup .art img')).toHaveAttribute('src',new RegExp(mode==='ROYALE'?'royale':mode))
     await page.locator('#setup .go').click()
-    if(!['RANKED','DAILY'].includes(mode)){
-      const restricted=['FRIENDLY','ROOM','TEAM','ASYNC','TOURNAMENT','ROYALE'].includes(mode)
+    if(mode!=='DAILY'){
+      const restricted=['RANKED','FRIENDLY','ROOM','TEAM','ASYNC','TOURNAMENT','ROYALE'].includes(mode)
       await expect(page.locator('[data-source=MINE]')).toHaveCount(restricted?0:1)
       await page.locator('[data-source=GENERAL]').click()
     }
