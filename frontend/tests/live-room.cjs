@@ -175,6 +175,77 @@ net
     'rooms verified in ms including countdown',
     Math.round(performance.now() - started),
   )
+  async function connect(context, code) {
+    const page = await context.newPage()
+    await page.goto('http://localhost:3000/account')
+    await page.evaluate(code => {
+      window.roomSocket = new WebSocket('ws://' + location.host + '/api/live/' + code)
+      window.roomSocket.onmessage = event => {
+        if (event.data === 'ready') window.authorized = true
+        if (event.data === 'refresh') window.changed = true
+      }
+    }, code)
+    await page.waitForFunction(() => window.authorized, null, { timeout: 5000 })
+    return page
+  }
+
+  async function reconnectBoth(code) {
+    const path = 'games/' + code
+    const clients = [host, guest]
+    const contexts = [ctx, other]
+    const before = await Promise.all(clients.map(call => call(path)))
+    assert.equal(before[0].title, before[1].title)
+    assert.ok(before[0].title)
+    const sockets = await Promise.all(contexts.map(context => connect(context, code)))
+    // Destroy both client transports and all their in-page state. Retain only authenticated cookies.
+    await Promise.all(sockets.map(page => page.close()))
+    const fresh = await Promise.all(contexts.map(context => connect(context, code)))
+    const after = await Promise.all(clients.map(call => call(path)))
+    for (const [i, state] of after.entries()) {
+      const old = before[i]
+      assert.deepEqual(state.players, old.players)
+      assert.equal(state.players.length, 2)
+      assert.equal(state.turn, old.turn)
+      assert.equal(state.title, old.title)
+      assert.deepEqual(state.options, old.options)
+      assert.ok(state.remaining <= old.remaining && state.remaining > 0)
+      assert.ok(!('answers' in state))
+    }
+    return fresh
+  }
+
+  async function verifyRefresh(pages) {
+    await Promise.all(pages.map(page => page.waitForFunction(() => window.changed, null, { timeout: 5000 })))
+    await Promise.all(pages.map(page => page.close()))
+  }
+
+  if (process.env.GAWEB_TEST_RECOVERY === '1') {
+    const modes = ['FRIENDLY', 'TEAM', 'ROYALE', 'ROOM', 'TOURNAMENT', 'ASYNC']
+    for (const mode of modes) {
+      const code = await host('games', { mode, seconds: 60, questions: [4] })
+      const path = 'games/' + code
+      const token = (await host(path)).invite
+      assert.match(token, /^[A-F0-9]{12}$/)
+      assert.equal(await guest('games/invite/' + token + '/join', {}), code)
+      if (mode !== 'ASYNC') {
+        await Promise.all([host(path + '/ready', {}), guest(path + '/ready', {})])
+        await host(path + '/start', {})
+      }
+      await new Promise(resolve => setTimeout(resolve, 3400))
+      const pages = await reconnectBoth(code)
+      const move = { turn: 0, choices: [1] }
+      await host(path, move)
+      await guest(path, { turn: 0, choices: [0] })
+      await verifyRefresh(pages)
+      await assert.rejects(host(path, move), /Failed games/)
+      const results = await Promise.all([host(path), guest(path)])
+      for (const result of results) {
+        assert.equal(result.finished, true)
+        assert.deepEqual(result.players.map(p => p.score).sort((a,b) => a-b), [0,100])
+      }
+      console.log(mode, 'both recovered, replay rejected, settlement verified')
+    }
+  }
   if (process.env.GAWEB_TEST_RANKED === '1') {
     // Disposable fixture only. Ten isolated prompts with option zero correct.
     const rules = { mode: 'RANKED', seconds: 20, questions: [] }
@@ -183,6 +254,7 @@ net
     const path = 'games/' + code
     assert.equal((await guest(path)).players.length, 2)
     await new Promise(resolve => setTimeout(resolve, 3400))
+    const pages = await reconnectBoth(code)
     for (let turn = 0; turn < 10; turn++) {
       const [left, right] = await Promise.all([host(path), guest(path)])
       assert.equal(left.title, right.title)
@@ -193,6 +265,8 @@ net
       ])
       assert.ok(responses.every(response => !('correct' in response)))
     }
+    await verifyRefresh(pages)
+    await assert.rejects(host(path, { turn: 9, choices: [0] }), /Failed games/)
     const [winner, loser] = await Promise.all([host(path), guest(path)])
     assert.ok(winner.finished && loser.finished)
     assert.deepEqual([winner.myScore, loser.myScore], [1000, 0])

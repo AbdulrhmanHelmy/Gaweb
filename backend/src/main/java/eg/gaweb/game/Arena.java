@@ -101,7 +101,8 @@ public class Arena {
             return Map.of("available",db.queryForObject(
                 "select count(*) from gaweb.discoverable where kind='QUESTION' and approved and visibility='PUBLIC' and published",Integer.class));
         }
-        return Map.of("available",selection.available(actor.getName(),sourceId,(mode.lobby() || mode==Mode.ASYNC) && !ownedTopic(mode,sourceId,actor.getName()),Objects.toString(questionDifficulty,""),Objects.toString(language,"")));
+        boolean privateDeck=ownedTopic(mode,sourceId,actor.getName());
+        return Map.of("available",selection.available(actor.getName(),sourceId,(mode.lobby() || mode==Mode.ASYNC) && !privateDeck,privateDeck,Objects.toString(questionDifficulty,""),Objects.toString(language,"")));
     }
 
     @GetMapping("/counts")
@@ -180,7 +181,7 @@ public class Arena {
         boolean privateDeck=ownedTopic(mode,rules.sourceId(),user.getName());
         if (rules.sourceId()!=null || configured) {
             check(mode!=Mode.RANKED && mode!=Mode.DAILY && rules.questions().isEmpty());
-            var ids=new ArrayList<>(selection.sample(user.getName(),rules.sourceId(),(mode.lobby() || mode==Mode.ASYNC) && !privateDeck,Objects.toString(rules.questionDifficulty(),""),Objects.toString(rules.language(),"")));
+            var ids=new ArrayList<>(selection.sample(user.getName(),rules.sourceId(),(mode.lobby() || mode==Mode.ASYNC) && !privateDeck,privateDeck,Objects.toString(rules.questionDifficulty(),""),Objects.toString(rules.language(),"")));
             int count=rules.count()==null?Math.min(30,ids.size()):rules.count();
             enough(ids.size(),Math.max(count,1));
             if(mode==Mode.ADVENTURE) ids.sort(Comparator.comparingLong(id->UUID.nameUUIDFromBytes((user.getName()+"/"+id).getBytes(java.nio.charset.StandardCharsets.UTF_8)).getLeastSignificantBits()));
@@ -240,12 +241,7 @@ public class Arena {
         if(mode==Mode.RANKED) {
             db.update("update gaweb.games set queued_at=now(),scope_id=?,entry_rating=?,expires=now()+interval '3 minutes' where code=?",scope,rating(player),code);
         } else if(mode.lobby() || mode==Mode.ASYNC) {
-            for(int attempt=0;attempt<8;attempt++) {
-                String token=String.format("%012X",random.nextLong(1L<<48));
-                db.execute("select pg_advisory_xact_lock(38158)");
-                if(db.update("update gaweb.games set invite=? where code=? and not exists(select from gaweb.games where invite=?)",token,code,token)==1) break;
-                check(attempt<7);
-            }
+            assignInvite(code,()->random.nextLong(1L<<48));
         }
         enroll(code,player);
         if(mode==Mode.ADVENTURE) {
@@ -316,42 +312,84 @@ public class Arena {
               and not exists(select from jsonb_array_elements(rounds) item where not exists(
                   select from gaweb.competitive_ids(g.scope_id) ids join gaweb.competition_pool using(id)
                   where payload->>'title'=item->>'title' and payload->'options'=item->'options' and payload->'answers'=item->'answers'))
-            order by queued_at limit 1 for update of g
+            order by queued_at,code limit 1 for update of g
             """,UUID.class,player,scope,rating,player,player);
         if(candidates.isEmpty()) return null;
         UUID code=candidates.getFirst();
+        activate(code,player);
+        return code;
+    }
+
+    private void activate(UUID code,long player) {
         enroll(code,player);
         db.update("update gaweb.players set ready=true where game=?",code);
         db.update("update gaweb.games set expires=now()+interval '1 hour' where code=?",code);
         startClock(code);
         socket.changed(code);
-        return code;
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay=5000)
     public void expandQueue() {
         if(!db.queryForObject("select pg_try_advisory_xact_lock(38157)",Boolean.class)) return;
+        // Limit compatible pairs, not the head of the queue. An isolated scope must not consume the batch.
         var waiting=db.queryForList("""
-            select code,host,scope_id,entry_rating from gaweb.games g join gaweb.accounts a on a.id=g.host
-            where mode='RANKED' and starts is null and not cancelled and expires>now()
-              and queued_at<now()-interval '30 seconds'
-              and verified and not suspended and (not minor or (multiplayer_allowed and guardian_id is not null))
-            order by queued_at limit 24 for update of g skip locked
+            with tickets as materialized (
+                select code,host,scope_id,entry_rating,queued_at,
+                    least(500,100+100*floor(extract(epoch from now()-queued_at)/30)) tolerance
+                from gaweb.games g join gaweb.accounts a on a.id=g.host
+                where mode='RANKED' and starts is null and not cancelled and expires>now()
+                  and queued_at is not null and verified and not suspended
+                  and (not minor or (multiplayer_allowed and guardian_id is not null))
+                  and not exists(select from jsonb_array_elements(rounds) item where not exists(
+                      select from gaweb.competitive_ids(g.scope_id) ids join gaweb.competition_pool using(id)
+                      where payload->>'title'=item->>'title' and payload->'options'=item->'options' and payload->'answers'=item->'answers'))
+            )
+            select h.code,opponent.ticket,opponent.player from tickets h
+            cross join lateral (
+                select t.code ticket,t.host player from tickets t
+                where (t.queued_at,t.code)>(h.queued_at,h.code) and h.host<>t.host
+                  and t.scope_id is not distinct from h.scope_id
+                  and abs(h.entry_rating-t.entry_rating)<=h.tolerance
+                  and not exists(select from gaweb.connections where blocked and
+                      ((person=h.host and target=t.host) or (target=h.host and person=t.host)))
+                order by t.queued_at,t.code limit 1
+            ) opponent
+            where h.queued_at<=now()-interval '30 seconds'
+            order by h.queued_at,h.code limit 24
             """);
+        var used=new HashSet<UUID>();
         for(var ticket:waiting) {
-            UUID old=(UUID)ticket.get("code");
-            if(!db.queryForObject("select starts is null and not cancelled from gaweb.games where code=?",Boolean.class,old)) continue;
-            UUID match=pair((long)ticket.get("host"),(Long)ticket.get("scope_id"),(long)ticket.get("entry_rating"));
-            if(match!=null) {
-                db.update("update gaweb.games set cancelled=true,paired_code=? where code=?",match,old);
-                socket.changed(old);
-            }
+            UUID host=(UUID)ticket.get("code");
+            UUID guest=(UUID)ticket.get("ticket");
+            if(used.contains(host) || used.contains(guest)) continue;
+            var locked=db.queryForList("""
+                select code from gaweb.games where code in (?,?) and starts is null
+                  and not cancelled and expires>clock_timestamp() order by code for update skip locked
+                """,UUID.class,host,guest);
+            if(locked.size()!=2) continue;
+            activate(host,(long)ticket.get("player"));
+            db.update("update gaweb.games set cancelled=true,paired_code=? where code=?",host,guest);
+            used.add(host);
+            used.add(guest);
+            socket.changed(guest);
         }
     }
 
     private String route(List<Round> rounds) {
         var snapshot=mapper.writeValueAsString(rounds);
         return db.queryForObject("select 'v2:' || encode(sha256(convert_to(?, 'UTF8')), 'hex')",String.class,snapshot);
+    }
+
+    void assignInvite(UUID code,java.util.function.LongSupplier source) {
+        db.execute("select pg_advisory_xact_lock(38158)");
+        for(int attempt=0;attempt<8;attempt++) {
+            String token=String.format(Locale.ROOT,"%012X",source.getAsLong());
+            if(db.update("""
+                update gaweb.games set invite=? where code=? and invite is null
+                and not exists(select from gaweb.games where invite=?)
+                """,token,code,token)==1) return;
+        }
+        check(false);
     }
 
     private void enroll(UUID code,long player) {
@@ -563,11 +601,6 @@ public class Arena {
         }
         if(mode==Mode.ROYALE && game.get("starts")!=null) {
             var alive=people.stream().filter(person->!(boolean)person.get("finished")).toList();
-            if((answer!=null || deadline) && alive.size()==1 && people.size()>1) {
-                var survivor=alive.getFirst();
-                db.update("update gaweb.players set finished=true where game=? and player=?",code,survivor.get("player"));
-                survivor.put("finished",true);
-            }
             result.put("alive",alive.size());
         }
         if(!spectator && game.get("invite")!=null) result.put("invite",game.get("invite"));
@@ -675,10 +708,15 @@ public class Arena {
                 """,player,player);
             if(!done) startClock(code);
         }
-        if(mode==Mode.ROYALE && !done && db.queryForObject(
-            "select count(*) from gaweb.players where game=? and not finished",Integer.class,code)==1) {
-            db.update("update gaweb.players set finished=true where game=? and not finished",code);
-            done=true;
+        if(mode==Mode.ROYALE) {
+            // Completing the deck is not elimination. Let the survivor submit the contested turn.
+            var winners=db.queryForList("""
+                update gaweb.players p set finished=true where game=? and not finished
+                  and (select count(*) from gaweb.players where game=? and not finished)=1
+                  and p.turn >= (select max(turn) from gaweb.players where game=? and finished)
+                returning player
+                """,Long.class,code,code,code);
+            done=done || winners.contains(player);
         }
         socket.changed(code);
         if(mode!=Mode.EXAM && mode!=Mode.RANKED) result.put("correct",right);

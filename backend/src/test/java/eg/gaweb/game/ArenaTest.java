@@ -163,6 +163,7 @@ class ArenaTest {
             update gaweb.content set owner_key=?,visibility='PRIVATE',published=false,approved=false
             where id in (3,4,5)
             """,owner.getName());
+        assertEquals(2,arena.pool(owner,Arena.Mode.FRIENDLY,3L,null,null).get("available"));
         var rules=new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(),null,3L,1,null,null,null);
         var code=arena.create(rules,owner);
         var invite=(String)arena.view(code,owner).get("invite");
@@ -214,6 +215,83 @@ class ArenaTest {
             Long.parseLong(one.getName()),Long.parseLong(two.getName()));
         var rules=new Arena.Rules(Arena.Mode.RANKED,20,List.of());
         assertNotEquals(arena.create(rules,two),arena.create(rules,one));
+    }
+
+    @Test
+    void royaleDoesNotEliminateTheSecondReturningPlayerOnSubmission() {
+        var host=player();
+        var guest=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.ROYALE,60,List.of(4L)),host);
+        arena.lobby(code,"join",guest);
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        arena.answer(code,host,new Arena.Answer(0,Set.of(1)));
+        assertTrue(arena.view(code,guest).containsKey("options"));
+        arena.answer(code,guest,new Arena.Answer(0,Set.of(0)));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.moves where game=?",Integer.class,code));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+    }
+
+    @Test
+    void invitationRetriesSevenCollisionsAndRejectsTheEighth() {
+        var host=player();
+        var rules=new Arena.Rules(Arena.Mode.FRIENDLY,20,List.of(4L));
+        var reserved=arena.create(rules,host);
+        var next=arena.create(rules,host);
+        var token=(String)arena.view(reserved,host).get("invite");
+        long taken=Long.parseLong(token,16);
+        long free=taken^1L;
+        db.update("update gaweb.games set invite=null where code=?",next);
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        arena.assignInvite(next,()->calls.incrementAndGet()<8?taken:free);
+        assertEquals(8,calls.get());
+        assertEquals(String.format(Locale.ROOT,"%012X",free),arena.view(next,host).get("invite"));
+        assertEquals(reserved,arena.byInvite(token,"join",player()));
+        var failed=arena.create(rules,host);
+        db.update("update gaweb.games set invite=null where code=?",failed);
+        calls.set(0);
+        assertThrows(ResponseStatusException.class,()->arena.assignInvite(failed,()->{
+            calls.incrementAndGet();
+            return taken;
+        }));
+        assertEquals(8,calls.get());
+        assertNull(db.queryForObject("select invite from gaweb.games where code=?",String.class,failed));
+    }
+
+    private UUID enqueueAt(int rating,int age) {
+        var code=arena.create(new Arena.Rules(Arena.Mode.RANKED,20,List.of()),player());
+        db.update("update gaweb.games set entry_rating=?,queued_at=now()-make_interval(secs=>?) where code=?",
+            rating,age,code);
+        return code;
+    }
+
+    @Test
+    void sustainedWideningSkipsAnUnmatchableHeadAndPreservesOrder() {
+        seedCompetition(10);
+        // PostgreSQL transaction time keeps all 76 tickets inside the same deterministic eligibility window.
+        for(int i=0;i<26;i++) enqueueAt(14000+600*i,160-i);
+        for(int wave=0;wave<5;wave++) {
+            var hosts=new ArrayList<UUID>();
+            var guests=new ArrayList<UUID>();
+            for(int i=0;i<5;i++) hosts.add(enqueueAt(1500+800*i,59-i));
+            for(int i=0;i<5;i++) guests.add(enqueueAt(1700+800*i,40-i));
+            arena.expandQueue();
+            for(int i=0;i<5;i++) {
+                assertEquals(hosts.get(i),db.queryForObject(
+                    "select paired_code from gaweb.games where code=?",UUID.class,guests.get(i)));
+                assertEquals(2,db.queryForObject(
+                    "select count(*) from gaweb.players where game=? and ready",Integer.class,hosts.get(i)));
+            }
+        }
+        assertEquals(26,db.queryForObject("""
+            select count(*) from gaweb.games where mode='RANKED' and starts is null and not cancelled
+            """,Integer.class));
+        assertEquals(50,db.queryForObject("""
+            select count(distinct player) from gaweb.players join gaweb.games on game=code
+            where mode='RANKED' and starts is not null
+            """,Integer.class));
     }
 
     @Test

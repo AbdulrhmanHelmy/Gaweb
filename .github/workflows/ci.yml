@@ -77,7 +77,7 @@ jobs:
           select jsonb_build_object('title',gen_random_uuid()::text,'options',jsonb_build_array('A','B'),
             'answers',jsonb_build_array(0),'subject','ART'),'ART' from generate_series(1,10);
           SQL
-          GAWEB_TEST_ROOMS=10 GAWEB_TEST_RANKED=1 node tests/live-room.cjs
+          GAWEB_TEST_ROOMS=10 GAWEB_TEST_RECOVERY=1 GAWEB_TEST_RANKED=1 node tests/live-room.cjs
       - name: Restore a custom archive into a fresh database
         env:
           POSTGRES_CONTAINER: ${{ job.services.db.id }}

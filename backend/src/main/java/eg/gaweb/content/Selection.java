@@ -38,16 +38,16 @@ public class Selection {
         return result;
     }
 
-    public List<Long> sample(String user,Long root,boolean multiplayer,String difficulty,String language) {
+    public List<Long> sample(String user,Long root,boolean multiplayer,boolean onlyOwned,String difficulty,String language) {
         return db.queryForList("""
             select q.id from gaweb.setup_pool(?,?,?) p join gaweb.content q on q.id=p.id
-            where (?='' or q.data->>'difficulty'=?) and (?='' or q.language=?) order by random() limit 30
-            """,Long.class,user,root,multiplayer,difficulty,difficulty,language,language);
+            where (not ? or q.owner_key=?) and (?='' or q.data->>'difficulty'=?) and (?='' or q.language=?) order by random() limit 30
+            """,Long.class,user,root,multiplayer,onlyOwned,user,difficulty,difficulty,language,language);
     }
-    public int available(String user,Long root,boolean multiplayer,String difficulty,String language) {
+    public int available(String user,Long root,boolean multiplayer,boolean onlyOwned,String difficulty,String language) {
         return db.queryForObject("""
             select count(*) from gaweb.setup_pool(?,?,?) p join gaweb.content q on q.id=p.id
-            where (?='' or q.data->>'difficulty'=?) and (?='' or q.language=?)
-            """,Integer.class,user,root,multiplayer,difficulty,difficulty,language,language);
+            where (not ? or q.owner_key=?) and (?='' or q.data->>'difficulty'=?) and (?='' or q.language=?)
+            """,Integer.class,user,root,multiplayer,onlyOwned,user,difficulty,difficulty,language,language);
     }
 }

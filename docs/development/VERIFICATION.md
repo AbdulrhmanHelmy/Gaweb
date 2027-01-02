@@ -96,3 +96,7 @@ See the [setup contracts and measurement notes](SETUP_02.md) and [real-backend c
 ## Phase 2 · Multiplayer and rated settlement
 
 [Room rules, thresholds, measured results and gaps](MULTIPLAYER_02.md). Disposable PostgreSQL verification passed 67 tests with one container-only skip. All 12 browser tests passed on rerun. Ten concurrent rooms finished in 7,699 ms. Two verified players joined one rated match concurrently. Ten rounds settled at 1,000–0 with ratings 1,016 and 984. Phase 2 remains open.
+
+## Phase 2 · Recovery follow-up from 4e20719
+
+[Invitation collision, queue fairness and reconnect results](MULTIPLAYER_02.md#multiplayer-recovery-acceptance--follow-up-to-4e20719). Seven collisions then success and eight collisions then rejection passed. All 25 expected pairs across five timed waves matched behind 26 isolated tickets. Both clients recovered across all seven room modes and replayed moves received HTTP 409. Local Maven passed 70 with one conditional skip. Playwright passed 12/12. Phase 2 remains open.
