@@ -245,9 +245,27 @@ net
   }
 
   if (process.env.GAWEB_TEST_RECOVERY === '1') {
+    const thirdContext = await browser.newContext({baseURL:'http://localhost:3000/api/'})
+    const third = await setup(thirdContext)
+    const royale = await host('games', {mode:'ROYALE',seconds:10,questions:[4,4]})
+    const route = 'games/' + royale
+    const invite = (await host(route)).invite
+    const trio = [host,guest,third]
+    for (const client of [guest,third]) await client('games/invite/' + invite + '/join', {})
+    await Promise.all(trio.map(client => client(route + '/ready', {})))
+    await host(route + '/start', {})
+    await new Promise(resolve => setTimeout(resolve,3400))
+    await Promise.all(trio.map(client => client(route,{turn:0,choices:[1]})))
+    await thirdContext.close()
+    await Promise.all([host(route,{turn:1,choices:[1]}),guest(route,{turn:1,choices:[0]})])
+    await new Promise(resolve => setTimeout(resolve,25000))
+    const settled = await host(route)
+    assert.equal(settled.outcome,'WON')
+    assert.equal(settled.players.filter(p => p.eliminated_round===2).length,2)
+    console.log('Three authenticated Royale players, simultaneous answers and disconnected deadline verified')
     const modes = ['FRIENDLY', 'TEAM', 'ROYALE', 'ROOM', 'TOURNAMENT', 'ASYNC']
     for (const mode of modes) {
-      const code = await host('games', { mode, seconds: 60, questions: [4] })
+      const code = await host('games', { mode, seconds: 60, questions: mode === "TOURNAMENT" ? [4,4,4,4] : [4] })
       const path = 'games/' + code
       const token = (await host(path)).invite
       assert.match(token, /^[A-F0-9]{12}$/)
@@ -261,12 +279,18 @@ net
       const move = { turn: 0, choices: [1] }
       await host(path, move)
       await guest(path, { turn: 0, choices: [0] })
+      if (mode === 'TOURNAMENT') {
+        for (let turn = 1; turn < 3; turn++) {
+          await new Promise(resolve => setTimeout(resolve, 3400))
+          await Promise.all([host(path, {turn, choices:[1]}), guest(path, {turn, choices:[0]})])
+        }
+      }
       await verifyRefresh(pages)
       await assert.rejects(host(path, move), /Failed games/)
       const results = await Promise.all([host(path), guest(path)])
       for (const result of results) {
         assert.equal(result.finished, true)
-        assert.deepEqual(result.players.map(p => p.score).sort((a,b) => a-b), [0,100])
+        assert.deepEqual(result.players.map(p => p.score).sort((a,b) => a-b), [0,mode === "TOURNAMENT" ? 300 : 100])
       }
       console.log(mode, 'both recovered, replay rejected, settlement verified')
     }

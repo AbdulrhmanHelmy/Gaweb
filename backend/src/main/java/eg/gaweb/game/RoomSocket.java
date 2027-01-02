@@ -64,7 +64,7 @@ public class RoomSocket extends TextWebSocketHandler implements WebSocketConfigu
         // Lock the game before touching scores, in the same order as normal submissions.
         db.update("""
             with overdue as (
-                select code from gaweb.games g where mode in ('RANKED','FRIENDLY','TEAM','ROOM','ROYALE')
+                select code from gaweb.games g where mode in ('RANKED','FRIENDLY','TEAM','ROOM')
                 and not cancelled and starts+make_interval(secs=>seconds*jsonb_array_length(rounds))<=clock_timestamp()
                 and exists(select from gaweb.players where game=code and not finished)
                 order by expires limit 50 for update skip locked

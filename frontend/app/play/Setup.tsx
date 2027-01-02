@@ -101,7 +101,7 @@ export default function Setup({game,en,title,enter,exit}:{
    TEAM:t('Two teams assigned automatically. Add your points together.','فريقين بالتوزيع التلقائي. اجمعوا نقطكم سوا.'),
    ROOM:t('Share the room code. Start when everyone is ready.','شارك كود الأوضة وابدأ لما الكل يجهز.'),
    ASYNC:t('Send an invite. Each player starts their own clock within seven days.','ابعت دعوة. كل لاعب يبدأ في وقته خلال أسبوع.'),
-   TOURNAMENT:t('Choose at least two questions per round. Extra questions break ties.','اختار سؤالين على الأقل لكل دور. الأسئلة الزيادة بتحسم التعادل.'),
+   TOURNAMENT:t('Each stage needs three questions and one tie-breaker. A persistent tie eliminates both players or draws the final.','كل دور محتاج ٣ أسئلة وسؤال فاصل. لو التعادل استمر الاتنين بيخرجوا أو النهائي بينتهي بالتعادل.'),
    EXAM:t('Finish the exam to see your answers and solutions.','خلّص الامتحان عشان تراجع إجاباتك والحلول.'),
    ADVENTURE:t('A miss ends the run. Resume the same route from your checkpoint.','الغلطة بتنهي الجولة. كمّل نفس المسار من آخر مرحلة.'),
    CARDS:t('Flip each card and mark what you knew. No timer.','اقلب الكارت وقيّم نفسك من غير مؤقت.'),
@@ -171,7 +171,7 @@ export default function Setup({game,en,title,enter,exit}:{
       <h2>{steps[2]}</h2>
       <strong>{automatic?fixed:state.label}</strong>{amount}
       {automatic?<p>{count} × {ranked?20:30} {t('seconds','ثانية')}</p>:<>
-        <label>{mode==='TOURNAMENT'?t('Knockout rounds','أدوار البطولة'):t('Questions','عدد الأسئلة')}
+        <label>{t('Questions','عدد الأسئلة')}
           <input type="number" min={1} max={30} value={state.count??(count||'')} onChange={e=>change({count:Number(e.target.value)})}/></label>
         {mode!=='CARDS' && <label>{clock}<input type="number" min={5} max={120} value={seconds} onChange={e=>change({seconds:Number(e.target.value)})}/></label>}
         {group && <label>{t('Player limit','أقصى عدد لاعبين')}<input type="number" min={2} max={32} value={limit} onChange={e=>change({playerLimit:Number(e.target.value)})}/></label>}
@@ -184,8 +184,8 @@ export default function Setup({game,en,title,enter,exit}:{
         </details>
       </>}
       {insufficient && available!==undefined && <p role="alert">{automatic?t('Waiting for enough approved questions.','مستنيين عدد كفاية من الأسئلة المعتمدة.'):t('Choose fewer questions or change filters.','قلّل عدد الأسئلة أو غيّر الفلاتر.')}</p>}
-      {mode==='TOURNAMENT' && limit>2**count && <p>{t('Add another round or lower the player limit.','زوّد دور أو قلّل عدد اللاعبين.')}</p>}
-      <button className="go" type="submit" disabled={busy || insufficient || !Number.isInteger(count) || !Number.isInteger(seconds) || !Number.isInteger(limit) || count<1 || count>30 || seconds<5 || seconds>120 || group && (limit<2 || limit>32) || mode==='TOURNAMENT' && limit>2**count} onClick={start}>
+      {mode==='TOURNAMENT' && count<4*Math.ceil(Math.log2(limit)) && <p>{4*Math.ceil(Math.log2(limit))+' '+t('questions required','سؤال مطلوب')}</p>}
+      <button className="go" type="submit" disabled={busy || insufficient || !Number.isInteger(count) || !Number.isInteger(seconds) || !Number.isInteger(limit) || count<1 || count>30 || seconds<5 || seconds>120 || group && (limit<2 || limit>32) || mode==='TOURNAMENT' && count<4*Math.ceil(Math.log2(limit))} onClick={start}>
         {busy?'…':ranked?t('Find opponent','دور على منافس'):t('Start game','ابدأ اللعبة')}
       </button>
     </>}

@@ -56,3 +56,20 @@ The journey destroyed both browser pages and their sockets, retained authenticat
 ### Verification
 
 Local clean Maven verify on a fresh disposable PostgreSQL database discovered 71 tests. 70 passed with one conditional container check skipped. Arena passed 30/30. npm ci, no-emit TypeScript, production build and Chromium installation completed. All 12 Playwright checks passed in 39.0 seconds. The CI live journey now requires all seven reconnect paths. See [reproduction instructions](TESTING_STRATEGY.md).
+
+## Phase 2 · Milestone B
+
+Tournament capacity requires four questions per possible knockout stage. Limits of 2, 3–4, 5–8, 9–16 and 17–32 require 4, 8, 12, 16 and 20 questions respectively. Creation validates the declared limit. An explicit deck without a limit caps admission at the supported size. Start validates the frozen deck against actual membership. The initial shuffle assigns opponents and the first bye. A returning bye holder moves away from the bye slot if another bye is necessary.
+
+Each pair compares correct answers after three shared questions. A timeout contributes zero. Only tied pairs play the fourth question. A resolved pair keeps its persisted winner while other pairs play. A bye advances without submitting. An exhausted tie records a draw for that pair and advances neither player. The remaining winners continue. One remaining winner takes the championship. If no winner remains the tournament ends in a draw, including a tied final. No random tie resolution is used. Losers share the position immediately after the stage's qualifying slots. Finalists who draw share first place. V25 records pairings, placement and outcomes and copies each player's settlement to the results row when they finish.
+
+Royale settles each question once all active players have answered or timed out. Correct players stay in, incorrect players and absentees share an elimination round, and a sole survivor wins. If everyone misses, that round's participants draw. Multiple survivors at deck exhaustion share first place and draw. Previously eliminated participants keep their outcomes. Only missing turns consume the 48-row worker allowance. The generic cleanup worker defers Royale to this worker.
+
+### Local acceptance evidence
+
+- Fresh disposable PostgreSQL applied V1 through V25. A second database reached V22, then applied V23 through V25. Running the current scheduler against the intentionally paused V22 schema produced missing-column errors before upgrade. The upgraded application started successfully.
+- The ranked regression used a verified outsider and a curriculum node with ten competition rows. Changing ownership and visibility reduced the available count from ten to zero and prevented game creation.
+- Arena exercised 2, 3, 4, 8 and 16 entrants, byes, a drawn final and a drawn pairing alongside decided matches. A four-player Royale test checked two remaining correct answers, two timeouts and repeated worker runs.
+- TypeScript and production build passed. Chromium passed 12/12 in 35.2 seconds. Existing listeners required isolated ports. The live run used a temporary frontend copy with those ports and a local mail sink.
+- Ten friendly rooms completed in 6,829 ms including countdown. Three verified Royale accounts submitted concurrently. One disconnected before turn two. Without client polling the worker settled a 200-point winner and two 100-point eliminations in round two. Reconnect, replay rejection and score checks passed for Friendly, Team, Royale, Room, Tournament, Async and Ranked. The tournament settled 300–0 with places one and two. Ranked settled 1,000–0 and returned ratings 1,016 and 984. SQL found zero mismatches in scores, outcomes or placements across all seven tournament and Royale results.
+- The first live run preceded the cleanup-worker exclusion. The regression invokes cleanup before processing overdue Royale moves. Docker was unavailable for the conditional container test.

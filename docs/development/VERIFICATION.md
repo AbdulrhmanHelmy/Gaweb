@@ -100,3 +100,7 @@ See the [setup contracts and measurement notes](SETUP_02.md) and [real-backend c
 ## Phase 2 · Recovery follow-up from 4e20719
 
 [Invitation collision, queue fairness and reconnect results](MULTIPLAYER_02.md#multiplayer-recovery-acceptance--follow-up-to-4e20719). Seven collisions then success and eight collisions then rejection passed. All 25 expected pairs across five timed waves matched behind 26 isolated tickets. Both clients recovered across all seven room modes and replayed moves received HTTP 409. Local Maven passed 70 with one conditional skip. Playwright passed 12/12. Phase 2 remains open.
+
+## Phase 2 · Milestone B verification
+
+[Pair settlement, draw rules and live results](MULTIPLAYER_02.md#phase-2--milestone-b). Maven clean verify on disposable PostgreSQL discovered 76 tests. 75 passed, including all 35 Arena tests, with one conditional Testcontainers skip. The initial workspace JAR was locked, so the build ran on a copy of the same source and POM. The first cleanup regression run passed its tests and encountered another packaging lock from the live server. Stopping the disposable services and repeating clean verify passed. Flyway reached V25 from an empty database and from V22. TypeScript, production build and 12 browser checks passed. The live evidence covers simultaneous submissions, disconnected settlement, reconnects, ten concurrent rooms and ranked rewards. Remote acceptance requires the matching push workflow to finish successfully.

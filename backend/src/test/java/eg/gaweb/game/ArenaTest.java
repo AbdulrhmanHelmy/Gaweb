@@ -62,10 +62,11 @@ class ArenaTest {
                 default -> null;
             };
             var rules=new Arena.Rules(mode,20,List.of(),mode==Arena.Mode.BOT?Arena.Difficulty.EASY:null,
-                null,fixed?null:1,null,null,limit);
+                null,fixed?null:mode==Arena.Mode.TOURNAMENT?4:1,null,null,limit);
+            if(mode==Arena.Mode.TOURNAMENT) rules=new Arena.Rules(mode,20,Collections.nCopies(4,4L));
             var id=arena.create(rules,user);
             assertEquals(mode.name(),db.queryForObject("select mode from gaweb.games where code=?",String.class,id));
-            if(!fixed) assertEquals(1,db.queryForObject("select jsonb_array_length(rounds) from gaweb.games where code=?",Integer.class,id));
+            if(!fixed) assertEquals(mode==Arena.Mode.TOURNAMENT?4:1,db.queryForObject("select jsonb_array_length(rounds) from gaweb.games where code=?",Integer.class,id));
         }
     }
 
@@ -177,6 +178,18 @@ class ArenaTest {
         assertFalse(question.containsKey("answers"));
         assertEquals(0,arena.pool(guest,Arena.Mode.CLASSIC,3L,null,null).get("available"));
         assertThrows(ResponseStatusException.class,()->arena.view(code,outsider));
+    }
+
+    @Test
+    void privateCurriculumCannotSupplyRankedGames() {
+        var outsider=player();
+        seedCompetition(10);
+        db.update("update gaweb.competition_pool set scope_id=1");
+        assertEquals(10,arena.pool(outsider,Arena.Mode.RANKED,1L,null,null).get("available"));
+        assertEquals(1,db.update("update gaweb.content set visibility='PRIVATE',owner_key=? where id=1",player().getName()));
+        assertEquals(0,arena.pool(outsider,Arena.Mode.RANKED,1L,null,null).get("available"));
+        assertEquals(0,arena.counts(outsider,Arena.Mode.RANKED,List.of(1L)).get(1L));
+        assertThrows(ResponseStatusException.class,()->arena.create(new Arena.Rules(Arena.Mode.RANKED,20,List.of(),null,1L),outsider));
     }
 
     @Test
@@ -454,12 +467,12 @@ class ArenaTest {
     void exhaustedKnockoutPersistsDraw() {
         var host=player();
         var guest=player();
-        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,List.of(4L,4L,4L)),host);
+        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,Collections.nCopies(4,4L)),host);
         arena.lobby(code,"join",guest);
         arena.lobby(code,"ready",guest);
         arena.lobby(code,"ready",host);
         arena.lobby(code,"start",host);
-        for(int turn=0;turn<3;turn++) {
+        for(int turn=0;turn<4;turn++) {
             beginRound(code);
             assertEquals(turn,arena.view(code,host).get("turn"));
             arena.answer(code,host,new Arena.Answer(turn,Set.of(1)));
@@ -473,7 +486,7 @@ class ArenaTest {
     void bracketOnlyAdvancesWinnersAndSupportsBye() {
         var host=player();
         var entrants=List.of(host,player(),player());
-        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,List.of(4L,4L)),host);
+        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,Collections.nCopies(8,4L)),host);
         for(var user:entrants) {
             if(user!=host) arena.lobby(code,"join",user);
             arena.lobby(code,"ready",user);
@@ -487,14 +500,13 @@ class ArenaTest {
         var first=byId.get(bracket[0][0]);
         var second=byId.get(bracket[0][1]);
         var bye=byId.get(bracket[0][2]);
-        arena.answer(code,first,new Arena.Answer(0,Set.of(0)));
-        arena.answer(code,second,new Arena.Answer(0,Set.of(1)));
-        arena.answer(code,bye,new Arena.Answer(0,Set.of(0)));
-        beginRound(code);
-        assertFalse(arena.view(code,first).containsKey("options"));
-        assertThrows(ResponseStatusException.class,()->arena.answer(code,first,new Arena.Answer(1,Set.of(1))));
-        arena.answer(code,second,new Arena.Answer(1,Set.of(1)));
-        arena.answer(code,bye,new Arena.Answer(1,Set.of(0)));
+        for(int turn=0;turn<6;turn++) {
+            beginRound(code);
+            var loser=turn<3?first:bye;
+            assertFalse(arena.view(code,turn<3?bye:first).containsKey("options"));
+            arena.answer(code,loser,new Arena.Answer(turn,Set.of(0)));
+            arena.answer(code,second,new Arena.Answer(turn,Set.of(1)));
+        }
         assertEquals(bracket[0][1],arena.view(code,host).get("champion"));
         assertEquals(3,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
     }
@@ -591,4 +603,63 @@ class ArenaTest {
         } finally {
             db.update("delete from gaweb.accounts where id=?",Long.parseLong(user.getName()));
         }
-    }}
+    }
+    @Test
+    void largeBracketsPersistIndependentResults() {
+        for(int size:List.of(4,8,16)) {
+            var users=new ArrayList<Principal>();
+            for(int i=0;i<size;i++) users.add(player());
+            var host=users.getFirst();
+            int stages=Integer.numberOfTrailingZeros(size);
+            var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,Collections.nCopies(4*stages,4L)),host);
+            for(var user:users) {
+                if(user!=host) arena.lobby(code,"join",user);
+                arena.lobby(code,"ready",user);
+            }
+            arena.lobby(code,"start",host);
+            var ordered=users.stream().sorted(Comparator.comparingLong(u->Long.parseLong(u.getName()))).toList();
+            int turn=0;
+            while(!Boolean.TRUE.equals(arena.view(code,host).get("finished"))) {
+                beginRound(code);
+                var tree=(long[][])arena.view(code,host).get("bracket");
+                var ids=tree[tree.length-1];
+                for(int i=0;i<ids.length;i++) {
+                    var user=ordered.get((int)ids[i]-1);
+                    if(arena.view(code,user).containsKey("options"))
+                        arena.answer(code,user,new Arena.Answer(turn,Set.of(tree.length==1 && i<2?0:i%2)));
+                }
+                if(turn==2) assertEquals(size/2-1,db.queryForObject(
+                    "select count(*) from gaweb.knockout_pairs where game=?",Integer.class,code));
+                assertTrue(++turn<=4*stages);
+            }
+            var champion=ordered.get(((Number)arena.view(code,host).get("champion")).intValue()-1);
+            assertEquals(Long.valueOf(champion.getName()),db.queryForObject(
+                "select player from gaweb.results where game=? and outcome='WON' and placement=1",Long.class,code));
+            assertEquals(size,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+        }
+    }
+
+    @Test
+    void royaleDeadlinesOnlyFillMissingMoves() {
+        var users=List.of(player(),player(),player(),player());
+        var host=users.getFirst();
+        var code=arena.create(new Arena.Rules(Arena.Mode.ROYALE,30,List.of(4L,4L)),host);
+        for(var user:users) {
+            if(user!=host) arena.lobby(code,"join",user);
+            arena.lobby(code,"ready",user);
+        }
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        for(var user:users) arena.answer(code,user,new Arena.Answer(0,Set.of(1)));
+        arena.answer(code,host,new Arena.Answer(1,Set.of(1)));
+        arena.answer(code,users.get(1),new Arena.Answer(1,Set.of(1)));
+        db.update("update gaweb.games set starts=clock_timestamp()-interval '65 seconds' where code=?",code);
+        sockets.cleanup();
+        assertEquals(0,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
+        arena.advanceRounds();
+        arena.advanceRounds();
+        assertEquals(8,db.queryForObject("select count(*) from gaweb.moves where game=?",Integer.class,code));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.results where game=? and outcome='DRAWN' and placement=1",Integer.class,code));
+        assertEquals(2,db.queryForObject("select count(*) from gaweb.players where game=? and eliminated_round=2 and royale_outcome='ELIMINATED'",Integer.class,code));
+    }
+}

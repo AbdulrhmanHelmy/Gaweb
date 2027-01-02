@@ -5,7 +5,7 @@ import { useState,useEffect,useRef } from 'react'
 import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
-type Player={host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
+type Player={placement?:number,knockout_outcome?:string,royale_outcome?:string,host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
 type Room={pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],outcome?:"WON"|"DRAWN"|"ELIMINATED",draw?:boolean,champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
@@ -201,7 +201,7 @@ export default function Arena({en}:{en:boolean}){
         </section>}
         {room.bracket && <section>
           <h3>{t('Knockout bracket','أدوار خروج المغلوب')}</h3>
-          <p>{t('The player with more correct answers wins. Ties use extra questions. An unresolved tie ends the tournament in a draw.','الأكتر إجابات صح بيكسب. لو اتعادلتم فيه أسئلة إضافية، ولو خلصت البطولة بتنتهي بالتعادل.')}</p>
+          <p>{t('Three questions per pair, then one tie-breaker. If still tied, both leave the bracket. A tied final is a draw.','٣ أسئلة لكل مواجهة وبعدها سؤال فاصل. لو التعادل استمر الاتنين بيخرجوا، ولو في النهائي النتيجة تعادل.')}</p>
           {room.bracket.map((round,index)=><div className="actions my-3" key={index}>
             <strong>{round.length===1?t('Champion','البطل'):t('Round ','الدور ')+(index+1)}</strong>
             {round.filter((_,i)=>i%2===0).map((id,i)=><div key={id} className="rounded-xl bg-violet-900 p-3">
@@ -266,6 +266,10 @@ export default function Arena({en}:{en:boolean}){
           {room.teams && <h3>{t('Gold','دهبي')} {room.teams[0]} · {t('Blue','أزرق')} {room.teams[1]}</h3>}
           {room.players.map((player,i)=><div key={player.player} className="actions justify-between py-3">
             <strong>{t('Player','لاعب')} {i+1} {player.host && t('(host)','(صاحب الأوضة)')} {room.mode==='TEAM' && player.side!=null && (player.side===1?t('Blue','أزرق'):t('Gold','دهبي'))}</strong>
+            {player.placement && <span>{t('Place','المركز')} {player.placement}</span>}
+            {(player.knockout_outcome??player.royale_outcome)==='WON' && <span>{t('Winner','الفائز')}</span>}
+            {(player.knockout_outcome??player.royale_outcome)==='DRAWN' && <span>{t('Draw','تعادل')}</span>}
+            {(player.knockout_outcome??player.royale_outcome)==='ELIMINATED' && <span>{t('Eliminated','خرج من المنافسة')}</span>}
             {room.turn===undefined?(player.ready?t('Ready','جاهز'):t('Waiting','مستني')):player.score+' '+points}
           </div>)}
           {room.bot!==undefined && <div>{modes.BOT} · {room.bot} {points}</div>}

@@ -146,6 +146,8 @@ public class Arena {
         if(mode==Mode.FRIENDLY) return 2;
         if(game.get("rules")==null) return 32;
         var settings=mapper.readValue((String)game.get("rules"),Rules.class);
+        if(mode==Mode.TOURNAMENT && settings.playerLimit()==null)
+            return 1 << Math.min(5,settings.questions().size()/4);
         return Objects.requireNonNullElse(settings.playerLimit(),32);
     }
 
@@ -240,6 +242,8 @@ public class Arena {
             }
         }
         check(!rounds.isEmpty());
+        if(mode==Mode.TOURNAMENT)
+            check(rounds.size()>=4 && Objects.requireNonNullElse(rules.playerLimit(),2)<=1<<Math.min(5,rounds.size()/4));
         UUID code=UUID.randomUUID();
         int accuracy=rules.difficulty()==null?65:rules.difficulty().accuracy;
         db.update("""
@@ -278,6 +282,8 @@ public class Arena {
             select g.code,p.player from gaweb.games g join gaweb.players p on p.game=g.code
             where g.mode in ('RANKED','FRIENDLY','TEAM','ROOM','ROYALE','ASYNC')
               and not g.cancelled and not p.finished and g.expires>now()
+              and (g.mode<>'ROYALE' or not exists(select from gaweb.moves m
+                  where m.game=g.code and m.player=p.player and m.turn=p.turn))
               and (case when g.mode='ASYNC' then p.joined+interval '3 seconds' else g.starts end)
                   + make_interval(secs=>g.seconds*(p.turn+1))<=clock_timestamp()
             order by g.starts limit 48 for update of g skip locked
@@ -509,7 +515,7 @@ public class Arena {
                     }
                 }
                 if(mode==Mode.TOURNAMENT) {
-                    check((1 << Math.min(5,mapper.readValue((String)game.get("deck"),Round[].class).length))>=players.size());
+                    check((1 << Math.min(5,mapper.readValue((String)game.get("deck"),Round[].class).length/4))>=players.size());
                     Collections.shuffle(players);
                     db.update("update gaweb.games set bracket=?::jsonb where code=?",
                         mapper.writeValueAsString(List.of(players)),code);
@@ -575,7 +581,7 @@ public class Arena {
                 and not exists(select from gaweb.players join gaweb.accounts on player=id where game=? and minor)
                 """,Boolean.class,code,player,code)) throw new ResponseStatusException(FORBIDDEN);
         }
-        if (answer!=null && game.get("starts")!=null && !Set.of("ASYNC","TOURNAMENT","ADVENTURE").contains(game.get("mode"))) {
+        if (answer!=null && game.get("starts")!=null && !Set.of("ASYNC","TOURNAMENT","ADVENTURE","ROYALE").contains(game.get("mode"))) {
             db.update("""
                 update gaweb.players p set finished=true from gaweb.games g
                 where p.game=g.code and g.code=? and not p.finished and p.player<>?
@@ -584,7 +590,7 @@ public class Arena {
                 """,code,player);
         }
         var people=db.queryForList("""
-            select player,ready,score,turn,finished,side,royale_outcome,eliminated_round from gaweb.players where game=? order by player
+            select player,ready,score,turn,finished,side,placement,knockout_outcome,royale_outcome,eliminated_round from gaweb.players where game=? order by player
             """,code);
         var me=spectator?null:people.stream().filter(row->row.get("player").equals(player)).findFirst()
             .orElseThrow(()->new ResponseStatusException(FORBIDDEN));
@@ -724,11 +730,12 @@ public class Arena {
                 db.update("""
                     update gaweb.players p set turn=p.turn+1, score=p.score+case when m.correct then 100 else 0 end,
                         finished=? or not m.correct,
+                        placement=case when not m.correct then ?+1 when ? then 1 end,
                         eliminated_round=case when not m.correct then m.turn+1 end,
                         royale_outcome=case when ?=0 then 'DRAWN' when not m.correct then 'ELIMINATED'
                             when ?=1 then 'WON' when ? then 'DRAWN' end
                     from gaweb.moves m where p.game=m.game and m.player=p.player and m.game=? and m.turn=?
-                    """,last,hits,hits,last,code,turn);
+                    """,last,hits,last,hits,hits,last,code,turn);
                 done=last || !right;
             } else {
                 done=false;
@@ -790,7 +797,20 @@ public class Arena {
         long remaining=(int)game.get("seconds")-elapsed;
         result.put("countdown",Math.max(0,-elapsed));
         result.put("remaining",Math.max(0,remaining));
-        boolean active=Arrays.stream(entrants).anyMatch(id->id==player);
+        var winners=new ArrayList<Long>();
+        var activeIds=new HashSet<Long>();
+        var settled=new HashMap<Integer,Long>();
+        db.query("select pairing,winner from gaweb.knockout_pairs where game=? and stage=?",
+            (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                settled.put(row.getInt(1),row.getLong(2));
+            },code,stage);
+        for(int i=0;i+1<entrants.length;i+=2) {
+            if(!settled.containsKey(i/2)) {
+                activeIds.add(entrants[i]);
+                activeIds.add(entrants[i+1]);
+            }
+        }
+        boolean active=activeIds.contains(player);
         var round=deck[cursor];
         if(answer!=null) {
             check(active && elapsed>=0 && remaining>0 && cursor==answer.turn());
@@ -803,7 +823,7 @@ public class Arena {
             socket.changed(code);
         }
         var moves=db.queryForList("select player from gaweb.moves where game=? and turn=?",Long.class,code,cursor);
-        if(deadline || (answer!=null && moves.size()==entrants.length)) {
+        if(deadline || (answer!=null && moves.containsAll(activeIds))) {
             var scores=new HashMap<Long,Integer>();
             db.query("""
                 select player,count(*) from gaweb.moves where game=? and turn between ? and ?
@@ -811,37 +831,51 @@ public class Arena {
                 """,(org.springframework.jdbc.core.RowCallbackHandler) row -> {
                     scores.put(row.getLong(1),row.getInt(2));
                 },code,first,cursor);
-            var winners=new ArrayList<Long>();
-            boolean tied=false;
+            int question=cursor-first+1;
+            boolean pending=question<3;
+            int place=(entrants.length+1)/2+1;
             for(int i=0;i<entrants.length;i+=2) {
-                long left=entrants[i];
-                if(i+1==entrants.length) {
-                    winners.add(left);
+                if(settled.containsKey(i/2)) {
+                    long winner=settled.get(i/2);
+                    if(winner!=0) winners.add(winner);
                     continue;
                 }
-                long right=entrants[i+1];
-                int comparison=Integer.compare(scores.getOrDefault(left,0),scores.getOrDefault(right,0));
-                tied|=comparison==0;
-                winners.add(comparison>0?left:right);
+                long left=entrants[i];
+                Long right=i+1<entrants.length?entrants[i+1]:null;
+                Long winner=left;
+                if(right!=null) {
+                    int comparison=Integer.compare(scores.getOrDefault(left,0),scores.getOrDefault(right,0));
+                    if(question<3 || comparison==0 && question<4) {
+                        pending=true;
+                        continue;
+                    }
+                    if(comparison==0) winner=null;
+                    else if(comparison<0) winner=right;
+                    db.update("""
+                        update gaweb.players set finished=true,placement=?,knockout_outcome=?
+                        where game=? and player in (?,?) and player<>?
+                        """,winner==null && entrants.length==2?1:place,winner==null?"DRAWN":"ELIMINATED",
+                        code,left,right,winner==null?0L:winner);
+                }
+                db.update("insert into gaweb.knockout_pairs values(?,?,?,?,?,?,?)",
+                    code,stage,i/2,left,right,winner,right==null?"BYE":winner==null?"DRAWN":"WON");
+                if(winner!=null) winners.add(winner);
             }
-            int laterStages=32-Integer.numberOfLeadingZeros(winners.size()-1);
-            int spare=deck.length-cursor-1-laterStages;
-            if(spare>0 && (cursor==first || tied)) {
+            if(pending) {
                 db.update("update gaweb.games set knockout_turn=knockout_turn+1 where code=?",code);
                 startClock(code);
-            } else if(tied) {
+            } else if(winners.isEmpty()) {
                 db.update("update gaweb.games set knockout_draw=true where code=?",code);
-                db.update("update gaweb.players set finished=true where game=?",code);
             } else {
-                for(long id:entrants) {
-                    if(!winners.contains(id) || winners.size()==1)
-                        db.update("update gaweb.players set finished=true where game=? and player=?",code,id);
-                }
+                if(winners.size()%2==1 && winners.size()>1 && entrants.length%2==1 &&
+                    winners.getLast()==entrants[entrants.length-1]) Collections.rotate(winners,1);
                 db.update("""
                     update gaweb.games set bracket=bracket || ?::jsonb,
                     knockout_start=knockout_turn+1, knockout_turn=knockout_turn+1 where code=?
                     """,mapper.writeValueAsString(List.of(winners)),code);
                 if(winners.size()>1) startClock(code);
+                else db.update("update gaweb.players set finished=true,placement=1,knockout_outcome='WON' where game=? and player=?",
+                    code,winners.getFirst());
             }
             socket.changed(code);
         } else if(active && elapsed>=0 && !moves.contains(player)) {
