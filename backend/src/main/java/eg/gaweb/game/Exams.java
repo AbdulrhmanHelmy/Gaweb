@@ -17,6 +17,7 @@ class Exams {
     }
 
     void open(UUID code) {
+        db.update("update gaweb.games set starts=clock_timestamp() where code=?",code);
         db.update("""
             insert into gaweb.exams(game,deadline)
             select code,starts+make_interval(secs=>seconds) from gaweb.games where code=?
@@ -42,7 +43,7 @@ class Exams {
         var rows=db.queryForList("""
             select rounds::text deck,drafts::text saved,submitted is not null done,deadline is not null timed,
               ceil(extract(epoch from deadline-clock_timestamp()))::int left_sec,
-              extract(epoch from submitted-starts)::int duration
+              greatest(0,extract(epoch from submitted-starts)::int) duration
             from gaweb.exams join gaweb.games on game=code
             where game=? and host=? and not cancelled for update of exams
             """,code,player);
@@ -55,7 +56,7 @@ class Exams {
         if(edit!=null) {
             check(!done && left>0 && edit.turn()<deck.length);
             check(edit.choices().stream().allMatch(i->i>=0 && i<deck[edit.turn()].options().size()));
-            drafts.put(edit.turn(),new Draft(edit.choices(),edit.marked()));
+            drafts.put(edit.turn(),new Draft(edit.choices(),Boolean.TRUE.equals(edit.marked())));
             db.update("update gaweb.exams set drafts=?::jsonb where game=?",mapper.writeValueAsString(drafts),code);
         }
         var questions=new ArrayList<Map<String,Object>>();

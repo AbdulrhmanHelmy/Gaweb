@@ -544,6 +544,51 @@ class ArenaTest {
     }
 
     @Test
+    void frozenStagesRetainCheckpointAndCheckAccess() {
+        var owner=player();
+        var rules=new Arena.Rules(Arena.Mode.ADVENTURE,60,List.of(),null,3L,2,null,null,null);
+        var code=arena.create(rules,owner);
+        var route=arena.view(code,owner).get("routeId");
+        assertNotNull(route);
+        assertThrows(ResponseStatusException.class,()->arena.stage(code,owner,new Arena.Stage(1)));
+        assertThrows(ResponseStatusException.class,()->arena.view(code,player()));
+        arena.stage(code,owner,new Arena.Stage(0));
+        beginRound(code);
+        var first=arena.view(code,owner);
+        var correct=db.queryForList("select jsonb_array_elements_text(rounds->0->'answers')::int from gaweb.games where code=?",Integer.class,code);
+        arena.answer(code,owner,new Arena.Answer(0,Set.copyOf(correct)));
+        db.update("update gaweb.content set title='Updated' where id in (4,5,6)");
+        var next=arena.create(rules,owner);
+        var state=arena.view(next,owner);
+        assertEquals(route,state.get("routeId"));
+        assertEquals(1,state.get("checkpoint"));
+        arena.stage(next,owner,new Arena.Stage(0));
+        beginRound(next);
+        assertEquals(first.get("title"),arena.view(next,owner).get("title"));
+        arena.answer(next,owner,new Arena.Answer(0,Set.of()));
+        var resume=arena.create(rules,owner);
+        assertEquals(1,arena.view(resume,owner).get("checkpoint"));
+        arena.stage(resume,owner,new Arena.Stage(1));
+        db.update("update gaweb.content set archived=true where id in (4,5,6)");
+        assertThrows(ResponseStatusException.class,()->arena.view(resume,owner));
+        assertThrows(ResponseStatusException.class,()->arena.create(rules,owner));
+        db.update("update gaweb.content set archived=false where id in (4,5,6)");
+        assertEquals(1,arena.view(resume,owner).get("checkpoint"));
+    }
+
+    @Test
+    void privateAdventureIsOwnerOnly() {
+        var owner=player();
+        db.update("update gaweb.content set owner_key=?,visibility='PRIVATE',published=false,approved=false where id in (3,4,5)",owner.getName());
+        var rules=new Arena.Rules(Arena.Mode.ADVENTURE,30,List.of(),null,3L,1,null,null,null);
+        var code=arena.create(rules,owner);
+        assertTrue(arena.view(code,owner).containsKey("routeId"));
+        var outsider=player();
+        assertThrows(ResponseStatusException.class,()->arena.create(rules,outsider));
+        assertThrows(ResponseStatusException.class,()->arena.view(code,outsider));
+    }
+
+    @Test
     void adventureRestartsAtLastCheckpoint() {
         var user=player();
         var game=arena.create(new Arena.Rules(Arena.Mode.ADVENTURE,30,List.of(4L,5L)),user);

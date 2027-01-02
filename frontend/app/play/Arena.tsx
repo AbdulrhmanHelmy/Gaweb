@@ -6,7 +6,7 @@ import { request } from '../api'
 import { Workspace,useActivity } from '../workspace'
 
 type Player={placement?:number,knockout_outcome?:string,royale_outcome?:string,host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
-type Room={questions?:{title:string,options:string[],choices:number[],marked:boolean,math?:string,image?:string,solutions?:string[],correct?:boolean,explanation?:string}[],answered?:number,unanswered?:number,duration?:number,incorrect?:number,pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
+type Room={selectStage?:boolean,checkpoint?:number,questions?:{title:string,options:string[],choices:number[],marked:boolean,math?:string,image?:string,solutions?:string[],correct?:boolean,explanation?:string}[],answered?:number,unanswered?:number,duration?:number,incorrect?:number,pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
   bracket?:number[][],outcome?:"WON"|"DRAWN"|"ELIMINATED",draw?:boolean,champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 import Lobby from './Lobby'
@@ -175,6 +175,24 @@ export default function Arena({en}:{en:boolean}){
       history.pushState(null,'','/play')
       setScreen('')
     }}/>
+  }
+  if(room?.selectStage && room.total && room.checkpoint!==undefined) {
+    const checkpoint=room.checkpoint
+    const start=(index:number)=>run(async()=>{
+      await request(path+'/stage','POST',{index})
+      update(await request<Room>(path))
+    },'')
+    return <Workspace en={en} title={modes.ADVENTURE}>
+      <section>
+        <h2>{t('Checkpoint','آخر مرحلة خلصتها')} {checkpoint} / {room.total}</h2>
+        {Array.from({length:room.total},(_,i)=><button className="control" key={i}
+          disabled={busy || i>checkpoint} onClick={()=>start(i)}>
+          {i+1} · {i<checkpoint?t('Completed · Replay','خلصت · العب تاني'):i===checkpoint?t('Available · Continue','متاحة · كمّل'):t('Locked','مقفولة')}
+        </button>)}
+        <button className="control" onClick={()=>enter('')}>{t('Back to games','ارجع للألعاب')}</button>
+        <output>{status}</output>
+      </section>
+    </Workspace>
   }
   if(room?.questions){
     const items=room.questions

@@ -49,13 +49,14 @@ public class Arena {
             this(mode,seconds,questions,Difficulty.MEDIUM);
         }
     }
-    record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices, boolean marked) {
+    record Answer(@Min(0) int turn, @NotNull @Size(max=20) Set<@Min(0) @NotNull Integer> choices, Boolean marked) {
         Answer(int turn,Set<Integer> choices) { this(turn,choices,false); }
     }
     record Round(String title, List<String> options, Set<Integer> answers, String math, String image, String subject, String explanation) {}
 
     private final JdbcTemplate db;
     @org.springframework.beans.factory.annotation.Autowired Exams exams;
+    @org.springframework.beans.factory.annotation.Autowired Adventures adventures;
     private final Map<Long,Window> invites=new HashMap<>();
     private record Window(Instant until,int attempts) {}
 
@@ -201,7 +202,12 @@ public class Arena {
             }
         }
         boolean privateDeck=ownedTopic(mode,rules.sourceId(),user.getName());
-        if (rules.sourceId()!=null || configured) {
+        String key=mode==Mode.ADVENTURE?adventures.key(rules):null;
+        var saved=mode==Mode.ADVENTURE?adventures.find(player,key):Optional.<Adventures.Route>empty();
+        if(saved.isPresent()) {
+            check(rules.questions().isEmpty() || rules.sourceId()==null && !configured);
+            rules=rules.deck(saved.get().ids());
+        } else if (rules.sourceId()!=null || configured) {
             check(mode!=Mode.RANKED && mode!=Mode.DAILY && rules.questions().isEmpty());
             var ids=new ArrayList<>(selection.sample(user.getName(),rules.sourceId(),(mode.lobby() || mode==Mode.ASYNC) && !privateDeck,privateDeck,Objects.toString(rules.questionDifficulty(),""),Objects.toString(rules.language(),"")));
             int count=rules.count()==null?Math.min(30,ids.size()):rules.count();
@@ -221,7 +227,8 @@ public class Arena {
             if(waiting!=null) return waiting;
         }
         List<Round> rounds=new ArrayList<>();
-        if(mode==Mode.RANKED) {
+        if(saved.isPresent()) rounds.addAll(saved.get().deck());
+        else if(mode==Mode.RANKED) {
             rounds.addAll(db.query("""
                 select payload::text from gaweb.competitive_ids(?) ids join gaweb.competition_pool using(id) order by random() limit 10
                 """,(rs,n)->mapper.readValue(rs.getString(1),Round.class),scope));
@@ -239,6 +246,7 @@ public class Arena {
                     order by random() limit 10
                     """,Long.class);
             }
+            if(mode==Mode.ADVENTURE) rules=rules.deck(questions);
             for(long id:questions) {
                 var rows=db.query("""
                     select jsonb_build_object('title',title,'options',data->'options','answers',data->'answers',
@@ -269,9 +277,11 @@ public class Arena {
         }
         enroll(code,player);
         if(mode==Mode.ADVENTURE) {
-            var cleared=db.queryForObject("""
-                select coalesce((select cleared from gaweb.adventures where player=? and route=?),0)
-                """,Integer.class,player,route(rounds));
+            UUID route=saved.isPresent()?saved.get().id():
+                adventures.freeze(player,key,rules.questions(),rounds,route(rounds));
+            adventures.authorize(route,player,rules.sourceId(),privateDeck);
+            db.update("update gaweb.games set route_id=? where code=?",route,code);
+            int cleared=adventures.checkpoint(player,route);
             if(cleared<rounds.size()) {
                 db.update("update gaweb.players set turn=? where game=? and player=?",cleared,code,player);
             }
@@ -282,7 +292,7 @@ public class Arena {
         if(mode==Mode.ASYNC) {
             db.update("update gaweb.games set expires=now()+interval '7 days' where code=?",code);
         }
-        if (!mode.lobby()) startClock(code);
+        if (!mode.lobby() && !(mode==Mode.ADVENTURE && (configured || rules.sourceId()!=null))) startClock(code);
         if(mode==Mode.EXAM) exams.open(code);
         return code;
     }
@@ -404,7 +414,9 @@ public class Arena {
     }
 
     private String route(List<Round> rounds) {
-        var snapshot=mapper.writeValueAsString(rounds);
+        record Legacy(String title,List<String> options,Set<Integer> answers,String math,String image,String subject) {}
+        var snapshot=mapper.writeValueAsString(rounds.stream().map(q->
+            new Legacy(q.title(),q.options(),q.answers(),q.math(),q.image(),q.subject())).toList());
         return db.queryForObject("select 'v2:' || encode(sha256(convert_to(?, 'UTF8')), 'hex')",String.class,snapshot);
     }
 
@@ -430,7 +442,7 @@ public class Arena {
 
     private Map<String,Object> lock(UUID code) {
         var result=db.queryForList("""
-            select host,mode,private_deck,invite,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
+            select route_id,host,mode,private_deck,invite,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
                 knockout_turn,knockout_start,knockout_draw,bracket::text as tree from gaweb.games
             where code=? and (expires>now() or mode='EXAM') and not cancelled for update
             """,code);
@@ -549,6 +561,19 @@ public class Arena {
         return create(rules,user);
     }
 
+    record Stage(@Min(0) @Max(29) int index) {}
+
+    @PostMapping("/{code}/stage")
+    public void stage(@PathVariable UUID code,Principal user,@Valid @RequestBody Stage stage) {
+        var game=lock(code);
+        long player=Long.parseLong(user.getName());
+        check(game.get("host").equals(player) && game.get("route_id")!=null && game.get("starts")==null);
+        var state=view(code,user);
+        check(stage.index()<=(int)state.get("checkpoint") && stage.index()<(int)state.get("total"));
+        db.update("update gaweb.players set turn=? where game=? and player=?",stage.index(),code,player);
+        startClock(code);
+    }
+
     @PostMapping("/{code}/submit")
     public Map<String,Object> submit(@PathVariable UUID code,Principal user) {
         return exams.read(code,Long.parseLong(user.getName()),null,true);
@@ -558,7 +583,7 @@ public class Arena {
     public List<Map<String,Object>> history(Principal user) {
         return db.queryForList("""
             select code,mode,case when mode='EXAM' and not finished then 0 else score end score,finished from gaweb.players join gaweb.games on game=code
-            where player=? and not cancelled order by expires desc limit 50
+            where player=? and not cancelled order by joined desc limit 50
             """,Long.parseLong(user.getName()));
     }
 
@@ -645,6 +670,20 @@ public class Arena {
         result.put("phase",game.get("starts")==null ? (mode==Mode.RANKED?"QUEUED":"LOBBY")
             : people.stream().allMatch(row->(boolean)row.get("finished"))?"FINISHED"
             : ((java.sql.Timestamp)game.get("starts")).toInstant().isAfter(Instant.now())?"COUNTDOWN":"ACTIVE");
+        UUID routeId=(UUID)game.get("route_id");
+        if(routeId!=null) {
+            check(!spectator);
+            var rules=mapper.readValue((String)game.get("rules"),Rules.class);
+            adventures.authorize(routeId,player,rules.sourceId(),Boolean.TRUE.equals(game.get("private_deck")));
+            result.put("routeId",routeId);
+            result.put("checkpoint",adventures.checkpoint(player,routeId));
+            result.put("total",rules.questions().size());
+            result.put("selectStage",game.get("starts")==null);
+            if(game.get("starts")==null) {
+                check(answer==null);
+                result.put("finished",false);
+            }
+        }
         if(game.get("starts")==null) return result;
         int turn=spectator?0:(int)me.get("turn");
         int seconds=(int)game.get("seconds");
@@ -769,11 +808,7 @@ public class Arena {
                 insert into gaweb.adventures(player,route,cleared) values(?,?,?)
                 on conflict(player,route) do update set cleared=greatest(gaweb.adventures.cleared,excluded.cleared),
                     updated=now()
-                """,player,route(Arrays.asList(deck)),cleared);
-            db.update("""
-                delete from gaweb.adventures where player=? and route in (
-                    select route from gaweb.adventures where player=? order by updated desc offset 100)
-                """,player,player);
+                """,player,routeId==null?route(Arrays.asList(deck)):routeId.toString(),cleared);
             if(!done) startClock(code);
         }
         socket.changed(code);
