@@ -104,3 +104,31 @@ See the [setup contracts and measurement notes](SETUP_02.md) and [real-backend c
 ## Phase 2 · Milestone B verification
 
 [Pair settlement, draw rules and live results](MULTIPLAYER_02.md#phase-2--milestone-b). Maven clean verify on disposable PostgreSQL discovered 76 tests. 75 passed, including all 35 Arena tests, with one conditional Testcontainers skip. The initial workspace JAR was locked, so the build ran on a copy of the same source and POM. The first cleanup regression run passed its tests and encountered another packaging lock from the live server. Stopping the disposable services and repeating clean verify passed. Flyway reached V25 from an empty database and from V22. TypeScript, production build and 12 browser checks passed. The live evidence covers simultaneous submissions, disconnected settlement, reconnects, ten concurrent rooms and ranked rewards. Remote acceptance requires the matching push workflow to finish successfully.
+
+## Phase 2 · Milestone C · Exam and Adventure
+
+Starting revision `953d9f9`. Implementation checkpoints `73ad0f5` and `e8462f9`. All local database checks used a new loopback PostgreSQL cluster. The test build used the same backend sources and POM in an isolated directory because the workspace JAR was locked. The browser used ports 3397 and 8397 because the standard ports were occupied.
+
+### Exam acceptance
+
+Each new game stores the question wording, media, choices, answers and available explanation at creation. A flagged draft belongs to the authenticated host. The game API accepts zero-based question and option indices, including an empty selection to clear a response. The final report counts unanswered questions separately. Accuracy is correct answers divided by total questions, and a correct answer earns 100 points. The optional total timer uses the configured 5–120 seconds. Untimed attempts have a null deadline. Both start immediately. The worker checks deadlines every three seconds, including after JVM startup. Scoring uses the deadline as the latest completion time.
+
+The authenticated journey checked cross-account denial, editing out of order, clearing, flag persistence, hidden solutions and explanations, a partial submission, simultaneous submits and rejection of later edits. The live check exposed an omitted JSON flag and an immediate submission duration mismatch during the old countdown. The corrected run returned identical reports on concurrent submission and reload. PostgreSQL recorded one result per submitted attempt. A five-second attempt earned 100 points in five recorded seconds. A worker integration test checked the result table before any view request.
+
+V25 finished attempts retain their recorded outcome and legacy review while available. V25 stored correctness without the selected options or draft flags. Those selections and completion durations cannot be recovered. Existing sequential attempts without a V26 record retain the old lifecycle and retention window.
+
+### Adventure acceptance
+
+Each user has a route per source, filter combination and requested length. The first selection creates a version 1 snapshot with ordered educational content IDs. Each question is one stage. A correct answer advances the checkpoint. A miss ends the run. Replaying earlier stages preserves the highest cleared stage. The selector opens before the stage clock starts for configured games. Explicit ID decks retain the direct start behavior.
+
+An edited question keeps its original snapshot. The server checks the current educational pool on creation, viewing, stage selection and answering. Archival, deletion or revoked access blocks a route containing an unavailable stage. Restoring access restores the checkpoint. The route does not substitute another randomly chosen question. The ranked pool is separate. The service copies a legacy checkpoint only for an exact V25 deck fingerprint. Other legacy rows stay in the adventures table. A hash alone cannot identify an old source or reconstruct an expired deck. This release creates the initial version and has no automatic content refresh.
+
+The live client created three runs with one route ID, rejected another account and a locked stage, cleared the first stage, replayed it and continued at stage two. A separate run stopped and restarted the application JVM. After signing in again, the user saw the same draft answers, review flag, route ID and checkpoint. The PostgreSQL integration suite also exercised private ownership, frozen edits and archive/restore.
+
+### Local checks
+
+- Flyway applied V1–V27 on an empty database. An independent Flyway target of V25 upgraded to V27 with two migrations. A custom archive restored into a separate database for the queue test.
+- Maven clean verify discovered 80 tests. 79 passed including 39 Arena tests. The conditional Docker database test skipped. Docker was unavailable. The full run included account and administrative access checks.
+- npm ci, TypeScript with no emit, the production build, Chromium installation and 12/12 Playwright checks passed. npm audit reported zero vulnerabilities. The new game journeys used authenticated Playwright API contexts. The browser suite covered existing navigation and setup in both locales.
+- Ten friendly rooms took 6,582 ms including countdown. Three Royale players exercised simultaneous moves and a disconnected deadline. Friendly, Team, Royale, Room, Tournament and Async passed two-client recovery, replay rejection and settlement. Ranked reconnect and settlement produced 1,000–0 and ratings 1,016 and 984. The local result query found zero duplicate game/player groups.
+- The wall-clock queue fixture paired 25 matches across five waves in 34.039–34.269 seconds. All 26 incompatible tickets remained isolated. The duplicate membership and timing checks passed. GitHub Actions runs the container, secret and filesystem checks separately.
