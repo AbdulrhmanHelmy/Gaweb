@@ -233,6 +233,8 @@ class ArenaTest {
         arena.answer(code,host,new Arena.Answer(0,Set.of(1)));
         assertTrue(arena.view(code,guest).containsKey("options"));
         arena.answer(code,guest,new Arena.Answer(0,Set.of(0)));
+        assertEquals("WON",arena.view(code,host).get("outcome"));
+        assertEquals("ELIMINATED",arena.view(code,guest).get("outcome"));
         assertEquals(2,db.queryForObject("select count(*) from gaweb.moves where game=?",Integer.class,code));
         assertEquals(2,db.queryForObject("select count(*) from gaweb.results where game=?",Integer.class,code));
     }
@@ -428,6 +430,43 @@ class ArenaTest {
 
     private void beginRound(UUID code) {
         db.update("update gaweb.games set starts=clock_timestamp()-interval '1 second' where code=?",code);
+    }
+
+    @Test
+    void royaleWaitsForBothAndDrawsOnSimultaneousMiss() {
+        var host=player();
+        var guest=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.ROYALE,30,List.of(4L,4L)),host);
+        arena.lobby(code,"join",guest);
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"start",host);
+        beginRound(code);
+        arena.answer(code,host,new Arena.Answer(0,Set.of(1)));
+        assertEquals(true,arena.view(code,host).get("waiting"));
+        assertEquals(0,arena.view(code,guest).get("turn"));
+        arena.answer(code,guest,new Arena.Answer(0,Set.of(1)));
+        for(var user:List.of(host,guest)) arena.answer(code,user,new Arena.Answer(1,Set.of(0)));
+        for(var user:List.of(host,guest)) assertEquals("DRAWN",arena.view(code,user).get("outcome"));
+    }
+
+    @Test
+    void exhaustedKnockoutPersistsDraw() {
+        var host=player();
+        var guest=player();
+        var code=arena.create(new Arena.Rules(Arena.Mode.TOURNAMENT,30,List.of(4L,4L,4L)),host);
+        arena.lobby(code,"join",guest);
+        arena.lobby(code,"ready",guest);
+        arena.lobby(code,"ready",host);
+        arena.lobby(code,"start",host);
+        for(int turn=0;turn<3;turn++) {
+            beginRound(code);
+            assertEquals(turn,arena.view(code,host).get("turn"));
+            arena.answer(code,host,new Arena.Answer(turn,Set.of(1)));
+            arena.answer(code,guest,new Arena.Answer(turn,Set.of(1)));
+        }
+        assertEquals(true,arena.view(code,guest).get("draw"));
+        assertFalse(arena.view(code,host).containsKey("champion"));
     }
 
     @Test

@@ -287,7 +287,7 @@ public class Arena {
         var due=db.queryForList("""
             select code from gaweb.games where not cancelled and expires>now()
               and mode='TOURNAMENT' and starts+make_interval(secs=>seconds)<=now()
-              and jsonb_array_length(bracket->-1)>1 order by starts limit 16 for update skip locked
+              and not knockout_draw and jsonb_array_length(bracket->-1)>1 order by starts limit 16 for update skip locked
             """,UUID.class);
         for(UUID code:due) {
             var game=lock(code);
@@ -413,7 +413,7 @@ public class Arena {
     private Map<String,Object> lock(UUID code) {
         var result=db.queryForList("""
             select host,mode,private_deck,invite,starts,seconds,rounds::text as deck,difficulty,settings::text as rules,
-                bracket::text as tree from gaweb.games
+                knockout_turn,knockout_start,knockout_draw,bracket::text as tree from gaweb.games
             where code=? and expires>now() and not cancelled for update
             """,code);
         if(result.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
@@ -584,7 +584,7 @@ public class Arena {
                 """,code,player);
         }
         var people=db.queryForList("""
-            select player,ready,score,turn,finished,side from gaweb.players where game=? order by player
+            select player,ready,score,turn,finished,side,royale_outcome,eliminated_round from gaweb.players where game=? order by player
             """,code);
         var me=spectator?null:people.stream().filter(row->row.get("player").equals(player)).findFirst()
             .orElseThrow(()->new ResponseStatusException(FORBIDDEN));
@@ -612,6 +612,8 @@ public class Arena {
         if(mode==Mode.ROYALE && game.get("starts")!=null) {
             var alive=people.stream().filter(person->!(boolean)person.get("finished")).toList();
             result.put("alive",alive.size());
+            if(!spectator && me.get("royale_outcome")!=null)
+                result.put("outcome",me.get("royale_outcome"));
         }
         if(!spectator && game.get("invite")!=null) result.put("invite",game.get("invite"));
         result.put("host",game.get("host").equals(player));
@@ -682,6 +684,13 @@ public class Arena {
             result.put("finished",me.get("finished"));
             return result;
         }
+        if(mode==Mode.ROYALE && db.queryForObject(
+            "select exists(select from gaweb.moves where game=? and player=? and turn=?)",
+            Boolean.class,code,player,turn)) {
+            check(answer==null);
+            result.put("waiting",true);
+            return result;
+        }
         Round round=deck[turn];
         if(answer==null && !deadline && (mode.lobby() || mode==Mode.ASYNC) && remaining<=0) {
             result.put("waiting",true);
@@ -703,8 +712,32 @@ public class Arena {
         boolean done=turn+1==deck.length || (mode==Mode.SPEED && remaining<=0)
             || (!right && ((mode == Mode.SURVIVAL && lives <= 1) || mode==Mode.ADVENTURE || mode==Mode.ROYALE));
         db.update("insert into gaweb.moves values(?,?,?,?)",code,player,turn,right);
-        db.update("update gaweb.players set turn=turn+1,score=score+?,finished=? where game=? and player=?",
-            right?100:0,done,code,player);
+        if(mode==Mode.ROYALE) {
+            var survivors=db.queryForList("select player from gaweb.players where game=? and not finished",Long.class,code);
+            var responses=db.queryForMap("""
+                select count(*) as submitted,count(*) filter(where correct) as hits
+                from gaweb.moves where game=? and turn=?
+                """,code,turn);
+            if((long)responses.get("submitted")==survivors.size()) {
+                long hits=(long)responses.get("hits");
+                boolean last=hits<=1 || turn+1==deck.length;
+                db.update("""
+                    update gaweb.players p set turn=p.turn+1, score=p.score+case when m.correct then 100 else 0 end,
+                        finished=? or not m.correct,
+                        eliminated_round=case when not m.correct then m.turn+1 end,
+                        royale_outcome=case when ?=0 then 'DRAWN' when not m.correct then 'ELIMINATED'
+                            when ?=1 then 'WON' when ? then 'DRAWN' end
+                    from gaweb.moves m where p.game=m.game and m.player=p.player and m.game=? and m.turn=?
+                    """,last,hits,hits,last,code,turn);
+                done=last || !right;
+            } else {
+                done=false;
+                result.put("waiting",true);
+            }
+        } else {
+            db.update("update gaweb.players set turn=turn+1,score=score+?,finished=? where game=? and player=?",
+                right?100:0,done,code,player);
+        }
         if(mode==Mode.ADVENTURE) {
             int cleared=right?turn+1:turn;
             db.update("""
@@ -717,16 +750,6 @@ public class Arena {
                     select route from gaweb.adventures where player=? order by updated desc offset 100)
                 """,player,player);
             if(!done) startClock(code);
-        }
-        if(mode==Mode.ROYALE) {
-            // Completing the deck is not elimination. Let the survivor submit the contested turn.
-            var winners=db.queryForList("""
-                update gaweb.players p set finished=true where game=? and not finished
-                  and (select count(*) from gaweb.players where game=? and not finished)=1
-                  and p.turn >= (select max(turn) from gaweb.players where game=? and finished)
-                returning player
-                """,Long.class,code,code,code);
-            done=done || winners.contains(player);
         }
         socket.changed(code);
         if(mode!=Mode.EXAM && mode!=Mode.RANKED) result.put("correct",right);
@@ -747,8 +770,17 @@ public class Arena {
         for(var row:people) slots.put((Long)row.get("player"),(long)slots.size()+1);
         result.put("bracket",Arrays.stream(bracket)
             .map(stageIds->Arrays.stream(stageIds).map(slots::get).toArray()).toArray(long[][]::new));
-        result.put("turn",stage);
-        result.put("total",Integer.numberOfTrailingZeros(Integer.highestOneBit(bracket[0].length-1))+1);
+        int cursor=(int)game.get("knockout_turn");
+        int first=(int)game.get("knockout_start");
+        result.put("turn",cursor);
+        result.put("total",deck.length);
+        if(Boolean.TRUE.equals(game.get("knockout_draw"))) {
+            check(answer==null);
+            result.put("finished",true);
+            result.put("draw",true);
+            return result;
+        }
+
         result.put("finished",entrants.length==1);
         if(entrants.length==1) {
             check(answer==null);
@@ -758,23 +790,29 @@ public class Arena {
         long remaining=(int)game.get("seconds")-elapsed;
         result.put("countdown",Math.max(0,-elapsed));
         result.put("remaining",Math.max(0,remaining));
-        var moves=new HashMap<Long,Boolean>();
-        db.query("select player,correct from gaweb.moves where game=? and turn=?",
-            (org.springframework.jdbc.core.RowCallbackHandler)rs->moves.put(rs.getLong(1),rs.getBoolean(2)),code,stage);
         boolean active=Arrays.stream(entrants).anyMatch(id->id==player);
-        var round=deck[stage];
+        var round=deck[cursor];
         if(answer!=null) {
-            check(active && elapsed>=0 && remaining>0 && stage==answer.turn() && !moves.containsKey(player));
+            check(active && elapsed>=0 && remaining>0 && cursor==answer.turn());
             boolean correct=round.answers().equals(answer.choices());
-            db.update("insert into gaweb.moves values(?,?,?,?)",code,player,stage,correct);
+            check(db.update("insert into gaweb.moves values(?,?,?,?) on conflict do nothing",
+                code,player,cursor,correct)==1);
             db.update("update gaweb.players set score=score+?,turn=turn+1 where game=? and player=?",
                 correct?100:0,code,player);
-            moves.put(player,correct);
             result.put("correct",correct);
             socket.changed(code);
         }
+        var moves=db.queryForList("select player from gaweb.moves where game=? and turn=?",Long.class,code,cursor);
         if(deadline || (answer!=null && moves.size()==entrants.length)) {
+            var scores=new HashMap<Long,Integer>();
+            db.query("""
+                select player,count(*) from gaweb.moves where game=? and turn between ? and ?
+                and correct group by player
+                """,(org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    scores.put(row.getLong(1),row.getInt(2));
+                },code,first,cursor);
             var winners=new ArrayList<Long>();
+            boolean tied=false;
             for(int i=0;i<entrants.length;i+=2) {
                 long left=entrants[i];
                 if(i+1==entrants.length) {
@@ -782,21 +820,31 @@ public class Arena {
                     continue;
                 }
                 long right=entrants[i+1];
-                int comparison=Integer.compare(outcome(moves.get(left)),outcome(moves.get(right)));
-                boolean leftWins=comparison==0 ? random.nextBoolean() : comparison>0;
-                winners.add(leftWins?left:right);
-                db.update("update gaweb.players set finished=true where game=? and player=?",
-                    code,leftWins?right:left);
+                int comparison=Integer.compare(scores.getOrDefault(left,0),scores.getOrDefault(right,0));
+                tied|=comparison==0;
+                winners.add(comparison>0?left:right);
             }
-            db.update("update gaweb.games set bracket=bracket || ?::jsonb where code=?",
-                mapper.writeValueAsString(List.of(winners)),code);
-            if(winners.size()==1) {
-                db.update("update gaweb.players set finished=true where game=? and player=?",code,winners.getFirst());
-            } else {
+            int laterStages=32-Integer.numberOfLeadingZeros(winners.size()-1);
+            int spare=deck.length-cursor-1-laterStages;
+            if(spare>0 && (cursor==first || tied)) {
+                db.update("update gaweb.games set knockout_turn=knockout_turn+1 where code=?",code);
                 startClock(code);
+            } else if(tied) {
+                db.update("update gaweb.games set knockout_draw=true where code=?",code);
+                db.update("update gaweb.players set finished=true where game=?",code);
+            } else {
+                for(long id:entrants) {
+                    if(!winners.contains(id) || winners.size()==1)
+                        db.update("update gaweb.players set finished=true where game=? and player=?",code,id);
+                }
+                db.update("""
+                    update gaweb.games set bracket=bracket || ?::jsonb,
+                    knockout_start=knockout_turn+1, knockout_turn=knockout_turn+1 where code=?
+                    """,mapper.writeValueAsString(List.of(winners)),code);
+                if(winners.size()>1) startClock(code);
             }
             socket.changed(code);
-        } else if(active && elapsed>=0 && !moves.containsKey(player)) {
+        } else if(active && elapsed>=0 && !moves.contains(player)) {
             result.put("title",round.title());
             result.put("options",round.options());
         } else if(elapsed>=0) {
@@ -805,8 +853,4 @@ public class Arena {
         return result;
     }
 
-    private static int outcome(Boolean correct) {
-        if(correct==null) return 0;
-        return correct?2:1;
-    }
 }

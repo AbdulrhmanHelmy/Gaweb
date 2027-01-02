@@ -7,7 +7,7 @@ import { Workspace,useActivity } from '../workspace'
 
 type Player={host?:boolean,side?:number,player:number,ready:boolean,score:number,turn:number,finished:boolean}
 type Room={pairedCode?:string,ready?:boolean,invite?:string,review?:{title:string,correct:boolean,solutions:string[]}[],myScore?:number,hits?:number,missed?:number,lives?:number,spectator?:boolean,math?:string,image?:string,teams?:number[],mode:string,players:Player[],host:boolean,turn?:number,total:number,countdown:number,remaining:number,
-  bracket?:number[][],champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
+  bracket?:number[][],outcome?:"WON"|"DRAWN"|"ELIMINATED",draw?:boolean,champion?:number,waiting?:boolean,accuracy?:number,cleared?:number,
   title?:string,options?:string[],back?:number[],finished:boolean,correct?:boolean,bot?:number}
 import Lobby from './Lobby'
 export type Home={
@@ -201,7 +201,7 @@ export default function Arena({en}:{en:boolean}){
         </section>}
         {room.bracket && <section>
           <h3>{t('Knockout bracket','أدوار خروج المغلوب')}</h3>
-          <p>{t('A correct answer beats a miss. The server draws lots on equal results.','الإجابة الصح بتكسب. لو النتيجة متساوية السيرفر بيعمل قرعة.')}</p>
+          <p>{t('The player with more correct answers wins. Ties use extra questions. An unresolved tie ends the tournament in a draw.','الأكتر إجابات صح بيكسب. لو اتعادلتم فيه أسئلة إضافية، ولو خلصت البطولة بتنتهي بالتعادل.')}</p>
           {room.bracket.map((round,index)=><div className="actions my-3" key={index}>
             <strong>{round.length===1?t('Champion','البطل'):t('Round ','الدور ')+(index+1)}</strong>
             {round.filter((_,i)=>i%2===0).map((id,i)=><div key={id} className="rounded-xl bg-violet-900 p-3">
@@ -230,6 +230,9 @@ export default function Arena({en}:{en:boolean}){
             {room.host && room.mode!=='RANKED' && <button className="control" disabled={busy || room.players.length<2 || !room.players.every(p=>p.ready)} onClick={()=>action('start')}>{t('Start match','ابدأ الماتش')}</button>}
           </div>
         </section>:room.finished?<section className="result">
+          {room.outcome==="WON" && <strong>{t("Winner","كسبت")}</strong>}
+          {room.outcome==="ELIMINATED" && <strong>{t("Eliminated","خرجت من الجولة")}</strong>}
+          {(room.draw || room.outcome==="DRAWN") && <strong>{t("Draw","تعادل")}</strong>}
           <h2>{t('Results','النتيجة')}</h2>
           <strong>{room.myScore} {points}</strong>
           <p>{t('Correct','صح')} {room.hits} · {t('Missed','غلط')} {room.missed}</p>

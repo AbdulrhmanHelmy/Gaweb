@@ -101,7 +101,7 @@ export default function Setup({game,en,title,enter,exit}:{
    TEAM:t('Two teams assigned automatically. Add your points together.','فريقين بالتوزيع التلقائي. اجمعوا نقطكم سوا.'),
    ROOM:t('Share the room code. Start when everyone is ready.','شارك كود الأوضة وابدأ لما الكل يجهز.'),
    ASYNC:t('Send an invite. Each player starts their own clock within seven days.','ابعت دعوة. كل لاعب يبدأ في وقته خلال أسبوع.'),
-   TOURNAMENT:t('One question per knockout round. Ties go to a draw.','سؤال لكل دور خروج مغلوب. التعادل بيتحسم بالقرعة.'),
+   TOURNAMENT:t('Choose at least two questions per round. Extra questions break ties.','اختار سؤالين على الأقل لكل دور. الأسئلة الزيادة بتحسم التعادل.'),
    EXAM:t('Finish the exam to see your answers and solutions.','خلّص الامتحان عشان تراجع إجاباتك والحلول.'),
    ADVENTURE:t('A miss ends the run. Resume the same route from your checkpoint.','الغلطة بتنهي الجولة. كمّل نفس المسار من آخر مرحلة.'),
    CARDS:t('Flip each card and mark what you knew. No timer.','اقلب الكارت وقيّم نفسك من غير مؤقت.'),
